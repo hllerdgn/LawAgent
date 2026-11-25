@@ -26,7 +26,7 @@ from retrieval.reranker import CrossEncoderReranker, RerankerConfig
 warnings.filterwarnings("ignore", category=UserWarning)
 
 from core.logging import log
-from config.settings import settings
+from src.config.settings import settings
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # AYARLAR (Single Source of Truth: config/settings.py)
@@ -168,7 +168,7 @@ def _apply_diversity_penalty(
     for c in fused:
         law = c.get("law", "")
         if not law or c.get("source") != "mevzuat":
-            continue  # Yargıtay ve site_document'a dokunma
+            continue  # Yargıtay'a dokunma
 
         count = law_seen_count[law]
         if count > 0:
@@ -944,9 +944,7 @@ class LegalRetriever:
         # Ana mevzuat corpus'u (lawagent_mursit)
         self.bm25 = BM25Plus()
         self.corpus: List[Dict] = []
-        # Kullanıcı belgeleri corpus'u (site_corpus)
-        self.site_bm25 = BM25Plus()
-        self.site_corpus: List[Dict] = []
+
         # v2.2 — Cross-Encoder Reranker (lazy model yükleme — ilk rerank() çağrısında yüklenir)
         self._reranker = CrossEncoderReranker(
             RerankerConfig(
@@ -1008,10 +1006,32 @@ class LegalRetriever:
 
         log.info("Corpus Qdrant'tan çekiliyor (Scroll)...")
         offset = None
+        _scroll_max_retries = 5
+        _scroll_delay = 2.0
         while True:
-            res, offset = self.qdrant.scroll(
-                self._collection_name, limit=500, offset=offset, with_payload=True
-            )
+            # Retry wrapper — geçici ağ kopmaları ve Qdrant Cloud rate-limit için
+            for _attempt in range(_scroll_max_retries):
+                try:
+                    res, offset = self.qdrant.scroll(
+                        self._collection_name, limit=500, offset=offset, with_payload=True
+                    )
+                    break  # Başarılı → döngüden çık
+                except Exception as _scroll_err:
+                    if _attempt < _scroll_max_retries - 1:
+                        import time as _time_mod
+                        _wait = _scroll_delay * (2 ** _attempt)
+                        log.warning(
+                            f"[Scroll] Hata (deneme {_attempt + 1}/{_scroll_max_retries}): "
+                            f"{_scroll_err}. {_wait:.1f}s bekleniyor..."
+                        )
+                        _time_mod.sleep(_wait)
+                    else:
+                        log.error(
+                            f"[Scroll] {_scroll_max_retries} denemede başarısız. "
+                            "Corpus boş devam ediliyor."
+                        )
+                        self.corpus = []
+                        return  # Corpus yüklenemedi, boş corpus ile devam
             for p in res:
                 pay = p.payload
                 self.corpus.append(
@@ -1059,35 +1079,6 @@ class LegalRetriever:
         ])
 
 
-        # ── site_corpus BM25 indexi ─────────────────────────────────────────
-        try:
-            collections = [col.name for col in self.qdrant.get_collections().collections]
-            if "site_corpus" in collections:
-                log.info("site_corpus Qdrant'tan çekiliyor...")
-                s_offset = None
-                while True:
-                    s_res, s_offset = self.qdrant.scroll(
-                        "site_corpus", limit=500, offset=s_offset, with_payload=True
-                    )
-                    for p in s_res:
-                        pay = p.payload
-                        self.site_corpus.append(
-                            {
-                                "chunk_id": str(p.id),
-                                "text": pay.get("text", ""),
-                                "source": "site_document",
-                                "filename": pay.get("filename", ""),
-                                "page": pay.get("page"),
-                            }
-                        )
-                    if s_offset is None:
-                        break
-                if self.site_corpus:
-                    self.site_bm25.index([c["text"] for c in self.site_corpus])
-                    log.info(f"[site_corpus] {len(self.site_corpus)} chunk BM25 indexlendi.")
-        except Exception as _se:
-            log.warning(f"site_corpus BM25 indexlenemedi: {_se}")
-        # ────────────────────────────────────────────────────────────────────
 
         os.makedirs(os.path.dirname(self.cfg.CACHE_PATH), exist_ok=True)
         with open(self.cfg.CACHE_PATH, "wb") as f:
@@ -1160,40 +1151,7 @@ class LegalRetriever:
                         })
                 log.info(f"[HyDE] {len(hyde_results)} sonuç dense_hits ile birleştirildi.")
 
-        # Site corpus araması: dense + BM25 hybrid (kelime hack kaldırıldı)
-        site_hits: List[Dict] = []
-        try:
-            site_results = self._query_qdrant_with_retry(
-                "site_corpus", query=vec, limit=min(200, max(50, self.cfg.TOP_K_DENSE)), with_payload=True
-            ).points
-            site_dense_hits = [
-                {**p.payload, "chunk_id": str(p.id), "dense_score": p.score}
-                for p in site_results
-            ]
 
-            # Gerçek BM25 site_corpus üzerinde
-            if self.site_corpus:
-                site_bm25_raw = self.site_bm25.score(expanded_q, n=self.cfg.TOP_K_BM25)
-                site_bm25_hits = [
-                    {**self.site_corpus[idx], "bm25_score": s}
-                    for idx, s in site_bm25_raw
-                ]
-                site_fused = hybrid_fuse(site_dense_hits, site_bm25_hits, alpha=self.cfg.ALPHA_DEFAULT)
-            else:
-                # site_corpus henüz BM25 indexli değilse sadece dense kullan
-                d_norms = _minmax_normalize([h["dense_score"] for h in site_dense_hits])
-                site_fused = [
-                    {**h, "skor": round(dn, 6)}
-                    for h, dn in zip(site_dense_hits, d_norms)
-                ]
-
-            site_hits = [
-                {**c, "source": "site_document"}
-                for c in site_fused[:self.cfg.FINAL_K]
-                if c.get("skor", 0) > 0.05
-            ]
-        except Exception:
-            pass
 
         # 2. BM25 Search (Genişletilmiş query ile anahtar kelime araması)
         bm25_hits_raw = self.bm25.score(expanded_q, n=self.cfg.TOP_K_BM25)
@@ -1249,7 +1207,6 @@ class LegalRetriever:
                 c["skor"] *= self.cfg.BOOST_KANUN
 
         # Skorlara göre tekrar sırala
-        fused.extend(site_hits)
         fused.sort(key=lambda x: -x.get("skor", 0))
 
         # ── Hedefli Madde Boost ──────────────────────────────────────────────
@@ -1375,9 +1332,7 @@ class LegalRetriever:
                     rejected_log.append(f"Yargıtay:{key} [duplicate]")
                     continue
                 seen_dec[key] += 1
-            elif r.get("source") == "site_document":
-                # Site belgeleri için ekstra kısıtlama koymayabiliriz
-                pass
+
 
             log.debug(
                 f"[Filter] KABUL: {r.get('source','?')} "
