@@ -134,7 +134,7 @@ flowchart TD
 
 ---
 
-### 2. Backend Kurulumu ve Başlatılması
+
 
 ### 2. Ortam Değişkenlerinin Hazırlanması
 
