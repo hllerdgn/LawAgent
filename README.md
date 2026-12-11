@@ -202,9 +202,6 @@ python main.py --interactive
 Backend varsayılan olarak `http://localhost:7860` üzerinde çalışır. Swagger API dokümantasyonuna `http://localhost:7860/docs` adresinden ulaşabilirsiniz.
 
 ---
-
-### 3. Frontend Kurulumu ve Başlatılması
-
 ### 4. Frontend Kurulumu ve Çalıştırma
 
 Yeni bir terminal penceresinde:
