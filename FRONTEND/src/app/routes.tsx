@@ -15,7 +15,12 @@ import { AdminBlog } from './pages/admin/AdminBlog';
 import { AdminMessages } from './pages/admin/AdminMessages';
 import { AdminSettings } from './pages/admin/AdminSettings';
 import { AdminLogin } from './pages/admin/AdminLogin';
+import { DocumentsDashboard } from '../admin/pages/DocumentsDashboard';
 import { AdminDocuments } from './pages/admin/AdminDocuments';
+import { AdminRagConfig } from './pages/admin/AdminRagConfig';
+import { AdminEvaluation } from './pages/admin/AdminEvaluation';
+import { ScrapeDashboard } from '../admin/pages/ScrapeDashboard';
+import { JobDetail } from '../admin/pages/JobDetail';
 import { NotFound } from './pages/NotFound';
 
 export const router = createBrowserRouter([
@@ -42,11 +47,16 @@ export const router = createBrowserRouter([
         Component: AdminLayout,
         children: [
           { index: true, Component: AdminDashboard },
-          { path: 'documents', Component: AdminDocuments },
+          { path: 'embedding', Component: AdminDocuments },
+          { path: 'documents', Component: DocumentsDashboard },
           { path: 'practice-areas', Component: AdminPracticeAreas },
           { path: 'blog', Component: AdminBlog },
           { path: 'messages', Component: AdminMessages },
           { path: 'settings', Component: AdminSettings },
+          { path: 'scrape', Component: ScrapeDashboard },
+          { path: 'scrape/:jobId', Component: JobDetail },
+          { path: 'rag-config', Component: AdminRagConfig },
+          { path: 'evaluation', Component: AdminEvaluation },
         ],
       },
     ],

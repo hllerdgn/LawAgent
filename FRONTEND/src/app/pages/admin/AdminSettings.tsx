@@ -1,106 +1,336 @@
-import React, { useState } from 'react';
-import { Button } from '../../components/Button';
-import { Input } from '../../components/Input';
-import { Save } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+
+import { Save, CheckCircle2, Sliders, Palette, Building2, Sparkles } from 'lucide-react';
+import { useTheme } from '../../../themes/ThemeProvider';
+import { IMPLEMENTED_THEMES, THEME_DISPLAY_NAMES } from '../../../themes/registry';
+import type { HallmarkThemeId } from '../../../themes/types';
+import { PRESET_CLIENTS } from '../../../config/clients';
 
 export function AdminSettings() {
+  const { themeId, setThemeId, theme } = useTheme();
+
   const [settings, setSettings] = useState({
-    siteName: 'FEK Hukuk & Danışmanlık',
-    email: 'info@fekhukuk.com',
-    phone: '0(212) 000 00 00',
-    address: 'Büyükdere Cad. No: 123, Levent, İstanbul 34394',
-    about: 'Müvekkillerime güvenilir, profesyonel ve çözüm odaklı hukuki danışmanlık hizmeti sunuyorum.',
+    clientId: 'lawagent-demo',
+    siteName: 'LawAgent AI',
+    themeId: themeId as string,
+    welcomeMessage: 'Merhaba! LawAgent AI hukuki asistanına hoş geldiniz. Size nasıl yardımcı olabilirim?',
+    email: 'contact@lawagent.ai',
+    phone: '+90 212 555 0100',
+    address: 'İstanbul, Türkiye',
+    about: 'LawAgent AI kullanıcılara güvenilir, profesyonel ve yapay zeka destekli hukuki karar desteği sunar.',
+    ragK: '7',
+    aiModel: 'llama-3.3-70b-versatile',
   });
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    setSettings({ ...settings, [e.target.name]: e.target.value });
+  const [savedSuccess, setSavedSuccess] = useState(false);
+
+  // Mount anında localStorage'dan kayıtlı ayarları yükle
+  useEffect(() => {
+    const savedClientId = localStorage.getItem('lawagent_client_id') || 'lawagent-demo';
+    const preset = PRESET_CLIENTS[savedClientId] || PRESET_CLIENTS['lawagent-demo'];
+    
+    const savedThemeId = localStorage.getItem('lawagent_theme_id') || preset.themeId || themeId;
+    const savedSiteName = localStorage.getItem('lawagent_site_name') || preset.name;
+    const savedWelcome = localStorage.getItem('lawagent_welcome_message') || preset.welcomeMessage;
+    const savedEmail = localStorage.getItem('lawagent_email') || preset.contactInfo.email;
+    const savedPhone = localStorage.getItem('lawagent_phone') || preset.contactInfo.phone;
+    const savedAddress = localStorage.getItem('lawagent_address') || preset.contactInfo.address;
+    const savedAbout = localStorage.getItem('lawagent_about') || 'LawAgent AI kullanıcılara güvenilir, profesyonel ve yapay zeka destekli hukuki karar desteği sunar.';
+    const savedK = localStorage.getItem('lawagent_rag_k') || '7';
+    const savedModel = localStorage.getItem('lawagent_ai_model') || 'llama-3.3-70b-versatile';
+
+    setSettings({
+      clientId: savedClientId,
+      siteName: savedSiteName,
+      themeId: savedThemeId,
+      welcomeMessage: savedWelcome,
+      email: savedEmail,
+      phone: savedPhone,
+      address: savedAddress,
+      about: savedAbout,
+      ragK: savedK,
+      aiModel: savedModel,
+    });
+  }, []);
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
+    const { name, value } = e.target;
+
+    if (name === 'clientId') {
+      const preset = PRESET_CLIENTS[value] || PRESET_CLIENTS['lawagent-demo'];
+      const newTheme = preset.themeId as HallmarkThemeId;
+      setSettings((prev) => ({
+        ...prev,
+        clientId: value,
+        siteName: preset.name,
+        themeId: newTheme,
+        welcomeMessage: preset.welcomeMessage,
+        email: preset.contactInfo.email,
+        phone: preset.contactInfo.phone,
+        address: preset.contactInfo.address,
+      }));
+      setThemeId(newTheme);
+      return;
+    }
+
+    setSettings((prev) => ({ ...prev, [name]: value }));
+
+    if (name === 'themeId') {
+      setThemeId(value as HallmarkThemeId);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    alert('Ayarlar kaydedildi!');
+    localStorage.setItem('lawagent_client_id', settings.clientId);
+    localStorage.setItem('lawagent_site_name', settings.siteName);
+    localStorage.setItem('lawagent_theme_id', settings.themeId);
+    localStorage.setItem('lawagent_welcome_message', settings.welcomeMessage);
+    localStorage.setItem('lawagent_email', settings.email);
+    localStorage.setItem('lawagent_phone', settings.phone);
+    localStorage.setItem('lawagent_address', settings.address);
+    localStorage.setItem('lawagent_about', settings.about);
+    localStorage.setItem('lawagent_rag_k', settings.ragK);
+    localStorage.setItem('lawagent_ai_model', settings.aiModel);
+
+    setThemeId(settings.themeId as HallmarkThemeId);
+    window.dispatchEvent(new Event('lawagent_settings_updated'));
+
+    setSavedSuccess(true);
+    setTimeout(() => setSavedSuccess(false), 4000);
   };
 
+
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-[var(--color-primary)] mb-2">Ayarlar</h1>
-        <p className="text-[var(--color-text-secondary)]">
-          Site ayarlarını ve genel bilgileri düzenleyin
-        </p>
+    <div className="space-y-8">
+      
+      {/* Top Header */}
+      <div className="admin-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="admin-heading text-2xl font-normal">Sistem & White-Label Ayarları</h1>
+          <p className="text-xs sm:text-sm mt-1" style={{ color: 'var(--color-muted)' }}>
+            Multi-Tenant müşteri seçimi, Hallmark teması ve AI asistan RAG parametrelerini buradan yönetebilirsiniz.
+          </p>
+        </div>
       </div>
 
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-8">
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div>
-            <label className="block text-[var(--color-text-primary)] mb-2">
-              Site Adı
-            </label>
-            <Input
-              name="siteName"
-              value={settings.siteName}
-              onChange={handleChange}
-            />
+      <div className="admin-card p-6 lg:p-8">
+        
+        {savedSuccess && (
+          <div 
+            className="mb-6 p-4 rounded-xl flex items-center gap-3 text-xs border"
+            style={{
+              backgroundColor: 'color-mix(in oklch, #10b981 10%, transparent)',
+              borderColor: 'color-mix(in oklch, #10b981 30%, transparent)',
+              color: '#059669',
+            }}
+          >
+            <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
+            <span className="font-semibold">Sistem ve Hallmark tema ayarları başarıyla kaydedildi!</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-8 max-w-3xl">
+          
+          {/* 1. Multi-Tenant & Theme Section */}
+          <div className="pb-6 border-b space-y-6" style={{ borderColor: 'var(--color-rule)' }}>
+            <h3 className="admin-heading text-base font-normal flex items-center gap-2">
+              <Palette className="w-4.5 h-4.5" style={{ color: 'var(--color-accent)' }} />
+              <span>Hallmark Tema & White-Label Yapılandırması</span>
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold mb-1.5 flex items-center gap-1.5" style={{ color: 'var(--color-ink-2)' }}>
+                  <Building2 className="w-3.5 h-3.5" style={{ color: 'var(--color-muted)' }} />
+                  <span>Aktif Müşteri / Tenant (Client ID)</span>
+                </label>
+                <select
+                  name="clientId"
+                  value={settings.clientId}
+                  onChange={handleChange}
+                  className="admin-select text-xs font-medium"
+                >
+                  <option value="lawagent-demo">lawagent-demo (LawAgent AI — Default)</option>
+                  <option value="yildiz-hukuk">yildiz-hukuk (Yıldız & Ortakları)</option>
+                  <option value="ozkan-avukatlik">ozkan-avukatlik (Özkan Hukuk)</option>
+                  <option value="kocak-hukuk">kocak-hukuk (Koçak Hukuk Bürosu)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5 flex items-center gap-1.5" style={{ color: 'var(--color-ink-2)' }}>
+                  <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--color-accent)' }} />
+                  <span>Atanmış Hallmark Teması</span>
+                </label>
+                <select
+                  name="themeId"
+                  value={settings.themeId}
+                  onChange={handleChange}
+                  className="admin-select text-xs font-medium"
+                >
+                  {IMPLEMENTED_THEMES.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {THEME_DISPLAY_NAMES[t.id as keyof typeof THEME_DISPLAY_NAMES] || t.displayName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Live Theme Preview Badge */}
+            <div className="admin-card-inner p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <div className="text-xs font-semibold flex items-center gap-2" style={{ color: 'var(--color-ink)' }}>
+                  <span>Seçili Tema:</span>
+                  <span className="px-2 py-0.5 rounded-md text-white text-[11px] font-mono uppercase" style={{ backgroundColor: theme.colors.accent }}>
+                    {theme.id} ({theme.genre})
+                  </span>
+                </div>
+                <p className="text-xs mt-1" style={{ color: 'var(--color-muted)' }}>{theme.description}</p>
+              </div>
+
+              {/* Color Swatches */}
+              <div 
+                className="flex items-center gap-2 px-3 py-2 rounded-lg border"
+                style={{ backgroundColor: 'var(--color-paper)', borderColor: 'var(--color-rule)' }}
+              >
+                <span className="text-[10px] font-mono" style={{ color: 'var(--color-muted)' }}>RENKLER:</span>
+                <span className="w-4 h-4 rounded-full border shadow-xs" style={{ backgroundColor: theme.colors.paper, borderColor: 'var(--color-rule)' }} title="Paper (Arka Plan)" />
+                <span className="w-4 h-4 rounded-full shadow-xs" style={{ backgroundColor: theme.colors.ink }} title="Ink (Metin)" />
+                <span className="w-4 h-4 rounded-full shadow-xs" style={{ backgroundColor: theme.colors.accent }} title="Accent (Vurgu)" />
+                <span className="w-4 h-4 rounded-full shadow-xs" style={{ backgroundColor: theme.colors.accent2 }} title="Accent 2 (İkincil Vurgu)" />
+              </div>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* 2. Büro Genel Bilgileri */}
+          <div className="pb-6 border-b space-y-4" style={{ borderColor: 'var(--color-rule)' }}>
+            <h3 className="admin-heading text-base font-normal">
+              <span>Büro & Marka Bilgileri</span>
+            </h3>
+            
             <div>
-              <label className="block text-[var(--color-text-primary)] mb-2">
-                E-posta
+              <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--color-ink-2)' }}>
+                Büro / Proje Adı (White-Label Markası)
               </label>
-              <Input
-                type="email"
-                name="email"
-                value={settings.email}
+              <input
+                name="siteName"
+                value={settings.siteName}
                 onChange={handleChange}
+                className="admin-input text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-[var(--color-text-primary)] mb-2">
-                Telefon
+              <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--color-ink-2)' }}>
+                Chatbot Karşılama Mesajı
               </label>
-              <Input
-                type="tel"
-                name="phone"
-                value={settings.phone}
+              <textarea
+                name="welcomeMessage"
+                rows={2}
+                value={settings.welcomeMessage}
                 onChange={handleChange}
+                className="admin-textarea text-xs font-medium"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--color-ink-2)' }}>
+                  İletişim E-Posta
+                </label>
+                <input
+                  type="email"
+                  name="email"
+                  value={settings.email}
+                  onChange={handleChange}
+                  className="admin-input text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--color-ink-2)' }}>
+                  Telefon
+                </label>
+                <input
+                  type="tel"
+                  name="phone"
+                  value={settings.phone}
+                  onChange={handleChange}
+                  className="admin-input text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--color-ink-2)' }}>
+                Adres Bilgisi
+              </label>
+              <input
+                name="address"
+                value={settings.address}
+                onChange={handleChange}
+                className="admin-input text-sm"
               />
             </div>
           </div>
 
-          <div>
-            <label className="block text-[var(--color-text-primary)] mb-2">
-              Adres
-            </label>
-            <Input
-              name="address"
-              value={settings.address}
-              onChange={handleChange}
-            />
+          {/* 3. AI Asistan & RAG Parametreleri */}
+          <div className="pb-4 space-y-4">
+            <h3 className="admin-heading text-base font-normal flex items-center gap-2">
+              <Sliders className="w-4 h-4" style={{ color: 'var(--color-accent)' }} />
+              <span>AI Asistan & RAG Parametreleri</span>
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--color-ink-2)' }}>
+                  Getirilecek Vektör Parçası (k Değeri)
+                </label>
+                <select
+                  name="ragK"
+                  value={settings.ragK}
+                  onChange={handleChange}
+                  className="admin-select text-xs font-medium"
+                >
+                  <option value="3">k = 3 (Hızlı Özet)</option>
+                  <option value="5">k = 5 (Standart & Önerilen)</option>
+                  <option value="7">k = 7 (Optimum RAG)</option>
+                  <option value="10">k = 10 (Derinlemesine Analiz)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5" style={{ color: 'var(--color-ink-2)' }}>
+                  Aktif LLM Modeli
+                </label>
+                <select
+                  name="aiModel"
+                  value={settings.aiModel}
+                  onChange={handleChange}
+                  className="admin-select text-xs font-medium"
+                >
+                  <option value="llama-3.3-70b-versatile">Groq Llama-3.3-70B (Production)</option>
+                  <option value="Meta-Llama-3-8B-Instruct">Meta Llama-3-8B-Instruct</option>
+                </select>
+              </div>
+            </div>
           </div>
 
-          <div>
-            <label className="block text-[var(--color-text-primary)] mb-2">
-              Hakkımda Metni
-            </label>
-            <textarea
-              name="about"
-              value={settings.about}
-              onChange={handleChange}
-              rows={4}
-              className="w-full px-4 py-3 border border-[var(--color-border)] rounded-lg focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
-            />
+          <div className="flex justify-end pt-2">
+            <button 
+              type="submit"
+              className="admin-btn-primary text-xs py-2.5 px-6 cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              <span>Ayarları Kaydet</span>
+            </button>
           </div>
 
-          <div className="flex justify-end">
-            <Button type="submit" variant="primary">
-              <Save className="w-5 h-5" />
-              Kaydet
-            </Button>
-          </div>
         </form>
       </div>
+
     </div>
   );
 }

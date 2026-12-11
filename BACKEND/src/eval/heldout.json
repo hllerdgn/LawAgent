@@ -1,0 +1,32 @@
+[
+  {
+    "id": "tbk-347-kira-fesih",
+    "query": "Konut kira sözleşmesi nasıl feshedilir?",
+    "law": "6098",
+    "article_no": "347"
+  },
+  {
+    "id": "tbk-125-zamanaşımı",
+    "query": "Alacaklarda zamanaşımı süresi nedir?",
+    "law": "6098",
+    "article_no": "125"
+  },
+  {
+    "id": "ttk-18-tacir",
+    "query": "Tacir sıfatı nasıl kazanılır?",
+    "law": "6102",
+    "article_no": "18"
+  },
+  {
+    "id": "tkhk-15-cayma",
+    "query": "Mesafeli satışta cayma hakkı süresi nedir?",
+    "law": "6502",
+    "article_no": "48"
+  },
+  {
+    "id": "tbk-117-temerrüt",
+    "query": "Borçlunun temerrüde düşmesi ne zaman gerçekleşir?",
+    "law": "6098",
+    "article_no": "117"
+  }
+]

@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 760" width="100%" height="100%" role="img" aria-label="LawAgent AI Uçtan Uca Sistem Mimarisi">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    </marker>
+    <style>
+      .font-sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .title { font-size: 20px; font-weight: 700; fill: #f8fafc; }
+      .subtitle { font-size: 12px; fill: #94a3b8; }
+      .layer-label { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; }
+      .card-title { font-size: 13px; font-weight: 600; fill: #f1f5f9; }
+      .card-sub { font-size: 11px; fill: #94a3b8; }
+      .flow-text { font-size: 10.5px; fill: #cbd5e1; }
+    </style>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1120" height="760" rx="16" fill="url(#bgGrad)"/>
+  <rect x="1" y="1" width="1118" height="758" rx="15" fill="none" stroke="#1e293b" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="36" y="44" class="font-sans title">LawAgent AI — Uçtan Uca Sistem Mimarisi</text>
+  <text x="36" y="65" class="font-sans subtitle">Türk Borçlar, Ticaret ve Tüketici Hukuku Hibrit RAG + Observability Platformu</text>
+  <rect x="860" y="26" width="224" height="28" rx="14" fill="#1e293b" stroke="#334155"/>
+  <text x="972" y="44" text-anchor="middle" class="font-mono flow-text" fill="#38bdf8">v6.0 • FastAPI + React + Qdrant</text>
+
+  <!-- LAYER 1: FRONTEND -->
+  <rect x="36" y="88" width="1048" height="106" rx="12" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+  <text x="54" y="110" class="font-mono layer-label" fill="#38bdf8">KATMAN 1 • İSTEMCİ &amp; SUNUM (REACT 18 + VITE)</text>
+  <text x="1066" y="110" text-anchor="end" class="font-mono card-sub">FRONTEND/src/</text>
+
+  <rect x="54" y="122" width="320" height="58" rx="8" fill="#1e293b" stroke="#334155"/>
+  <text x="70" y="145" class="font-sans card-title">ChatbotWidget</text>
+  <text x="70" y="164" class="font-sans card-sub">SSE streaming, kaynak çipleri, niyet algılama</text>
+
+  <rect x="400" y="122" width="320" height="58" rx="8" fill="#1e293b" stroke="#334155"/>
+  <text x="416" y="145" class="font-sans card-title">Admin Paneli (Değerlendirme &amp; RAG)</text>
+  <text x="416" y="164" class="font-sans card-sub">Token/gecikme tablosu, RAG ayarları, belge &amp; CMS</text>
+
+  <rect x="746" y="122" width="320" height="58" rx="8" fill="#1e293b" stroke="#334155"/>
+  <text x="762" y="145" class="font-sans card-title">Google OAuth Cookie Oturumu</text>
+  <text x="762" y="164" class="font-sans card-sub">httpOnly admin_session + adminFetch</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="560" y1="194" x2="560" y2="224" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <rect x="372" y="198" width="376" height="20" rx="10" fill="#1e293b" stroke="#334155"/>
+  <text x="560" y="212" text-anchor="middle" class="font-mono flow-text">HTTPS / JSON / SSE (text/event-stream) • credentials: include</text>
+
+  <!-- LAYER 2: API -->
+  <rect x="36" y="226" width="1048" height="106" rx="12" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+  <text x="54" y="248" class="font-mono layer-label" fill="#2dd4bf">KATMAN 2 • API AĞ GEÇİDİ (FASTAPI • PORT 7860)</text>
+  <text x="1066" y="248" text-anchor="end" class="font-mono card-sub">BACKEND/api/</text>
+
+  <rect x="54" y="260" width="320" height="58" rx="8" fill="#1e293b" stroke="#334155"/>
+  <text x="70" y="283" class="font-sans card-title">/ask &amp; /ask/stream</text>
+  <text x="70" y="302" class="font-sans card-sub">Senkron + SSE yanıt, AskResponse + metadata</text>
+
+  <rect x="400" y="260" width="320" height="58" rx="8" fill="#1e293b" stroke="#334155"/>
+  <text x="416" y="283" class="font-sans card-title">/admin/* Router Grubu</text>
+  <text x="416" y="302" class="font-sans card-sub">rag/usage, rag/config, belgeler, içerik, scrape</text>
+
+  <rect x="746" y="260" width="320" height="58" rx="8" fill="#1e293b" stroke="#334155"/>
+  <text x="762" y="283" class="font-sans card-title">Middleware &amp; Güvenlik</text>
+  <text x="762" y="302" class="font-sans card-sub">CORS, SessionMiddleware, JWT verify_admin_session</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="560" y1="332" x2="560" y2="362" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <rect x="390" y="336" width="340" height="20" rx="10" fill="#1e293b" stroke="#334155"/>
+  <text x="560" y="350" text-anchor="middle" class="font-mono flow-text">run_in_threadpool(gen.generate / generate_stream)</text>
+
+  <!-- LAYER 3: RAG -->
+  <rect x="36" y="364" width="1048" height="114" rx="12" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+  <text x="54" y="386" class="font-mono layer-label" fill="#a78bfa">KATMAN 3 • RAG &amp; HUKUKİ ORKESTRASYON</text>
+  <text x="1066" y="386" text-anchor="end" class="font-mono card-sub">BACKEND/src/</text>
+
+  <rect x="54" y="398" width="320" height="64" rx="8" fill="#1e293b" stroke="#334155"/>
+  <text x="70" y="421" class="font-sans card-title">Rota &amp; Sorgu İşleme</text>
+  <text x="70" y="440" class="font-sans card-sub">get_route, rewrite_query, hukuki niyet analizi</text>
+  <text x="70" y="454" class="font-mono card-sub">generator.py • scope_checker.py</text>
+
+  <rect x="400" y="398" width="320" height="64" rx="8" fill="#1e293b" stroke="#334155"/>
+  <text x="416" y="421" class="font-sans card-title">Hibrit Arama + Cross-Encoder</text>
+  <text x="416" y="440" class="font-sans card-sub">Mürşit int8 Dense + BM25+ → bge-reranker-base</text>
+  <text x="416" y="454" class="font-mono card-sub">retriever.py • reranker.py</text>
+
+  <rect x="746" y="398" width="320" height="64" rx="8" fill="#1e293b" stroke="#334155"/>
+  <text x="762" y="421" class="font-sans card-title">Atıf &amp; Halüsinasyon Kontrolü</text>
+  <text x="762" y="440" class="font-sans card-sub">[K1], [K2] deterministik doğrulama + normalizasyon</text>
+  <text x="762" y="454" class="font-mono card-sub">citation_engine.py • legal_normalizer.py</text>
+
+  <!-- Arrows 3 -> 4 & 5 -->
+  <line x1="296" y1="478" x2="296" y2="516" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <line x1="824" y1="478" x2="824" y2="516" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <rect x="176" y="486" width="240" height="20" rx="10" fill="#1e293b" stroke="#334155"/>
+  <text x="296" y="500" text-anchor="middle" class="font-mono flow-text">LLM Çağrıları + ContextVar Tracker</text>
+  <rect x="704" y="486" width="240" height="20" rx="10" fill="#1e293b" stroke="#334155"/>
+  <text x="824" y="500" text-anchor="middle" class="font-mono flow-text">Vektör Arama &amp; SQLite Kayıtları</text>
+
+  <!-- LAYER 4: LLM & OBSERVABILITY -->
+  <rect x="36" y="518" width="512" height="214" rx="12" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+  <text x="54" y="542" class="font-mono layer-label" fill="#fb923c">KATMAN 4 • LLM &amp; OBSERVABILITY</text>
+
+  <rect x="54" y="556" width="476" height="74" rx="8" fill="#1e293b" stroke="#334155"/>
+  <text x="70" y="580" class="font-sans card-title">Groq API Çoklu Model Fallback Zinciri</text>
+  <text x="70" y="599" class="font-sans card-sub">llama-3.3-70b-versatile → gpt-oss-120b → gpt-oss-20b → qwen3.8</text>
+  <text x="70" y="617" class="font-mono card-sub">infrastructure/groq_client.py • 429/Timeout otomatik yedekleme</text>
+
+  <rect x="54" y="642" width="476" height="74" rx="8" fill="#1e293b" stroke="#334155"/>
+  <text x="70" y="666" class="font-sans card-title">Token &amp; Gecikme İzleme (Observability)</text>
+  <text x="70" y="685" class="font-sans card-sub">resp.usage (prompt, completion, total) + latency_ms + llm_calls</text>
+  <text x="70" y="703" class="font-mono card-sub">ContextVar toplayıcı → AskResponse.metadata + llm_usage.db</text>
+
+  <!-- LAYER 5: DATA & STORAGE -->
+  <rect x="572" y="518" width="512" height="214" rx="12" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+  <text x="590" y="542" class="font-mono layer-label" fill="#f87171">KATMAN 5 • VERİ &amp; DEPOLAMA</text>
+
+  <rect x="590" y="556" width="476" height="74" rx="8" fill="#1e293b" stroke="#334155"/>
+  <text x="606" y="580" class="font-sans card-title">Qdrant Vektör Veritabanı (Cloud → Local Fallback)</text>
+  <text x="606" y="599" class="font-sans card-sub">lawagent_mursit (Mevzuat/İçtihat) + company_corpus (Büro Belgeleri)</text>
+  <text x="606" y="617" class="font-mono card-sub">services/qdrant_client.py • 15s health-check + scroll 5x retry</text>
+
+  <rect x="590" y="642" width="476" height="74" rx="8" fill="#1e293b" stroke="#334155"/>
+  <text x="606" y="666" class="font-sans card-title">SQLite Veritabanları (BACKEND/data/*.db)</text>
+  <text x="606" y="685" class="font-sans card-sub">content.db • documents.db • jobs.db • llm_usage.db</text>
+  <text x="606" y="703" class="font-mono card-sub">Çalışma alanları, blog, mesajlar, belgeler ve soru token metrikleri</text>
+</svg>

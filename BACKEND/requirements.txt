@@ -1,17 +1,44 @@
+# ── API Framework ─────────────────────────────────────────────────────────────
 fastapi
 uvicorn
+
+# ── LLM ───────────────────────────────────────────────────────────────────────
 groq
+
+# ── Vector Database ────────────────────────────────────────────────────────────
 qdrant-client
+
+# ── Config ────────────────────────────────────────────────────────────────────
 python-dotenv
-rank_bm25
+pydantic-settings
+
+# ── Embedding / ML ────────────────────────────────────────────────────────────
 sentence-transformers
 torch
-transformers
-numpy
-pandas
-tiktoken
-requests
-scrapy
-bs4
+
+# ── PDF İşleme ────────────────────────────────────────────────────────────────
 PyMuPDF
+
+# ── HTTP & Auth ───────────────────────────────────────────────────────────────
+requests
 python-multipart
+authlib
+python-jose[cryptography]
+itsdangerous
+
+# ── Scraping (Admin Pipeline) ─────────────────────────────────────────────────────
+# PDF parse: PyMuPDF (fitz) zaten üst satırda mevcut.
+# Retry/backoff için tenacity.
+tenacity
+
+# ── Monitoring ────────────────────────────────────────────────────────────────
+sentry-sdk[fastapi]
+
+# ── Testing ───────────────────────────────────────────────────────────────────
+pytest
+pytest-asyncio
+httpx
+pytest-mock
+
+# ── Linting ───────────────────────────────────────────────────────────────────
+ruff
