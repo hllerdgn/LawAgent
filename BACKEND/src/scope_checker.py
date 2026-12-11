@@ -131,7 +131,7 @@ def get_route(
                 {"role": "user", "content": f"Soru: {sorgu}\n\nKategori (company / legal / out_of_scope):"},
             ],
             temperature=0.0,
-            max_tokens=50,
+            max_tokens=150,
         )
         karar = yanit.strip().lower()
         if "company" in karar and company_doc_titles:
@@ -141,7 +141,14 @@ def get_route(
         elif "legal" in karar or "evet" in karar:
             route = "legal"
         else:
-            route = "legal" if is_legal_query(sorgu) else "out_of_scope"
+            s = sorgu.lower().strip()
+            if company_doc_titles and (
+                any(t.lower() in s for t in company_doc_titles)
+                or any(kw in s for kw in ["şirket", "büro", "avukat", "doküman", "belge", "kurum", "personel", "iç tüzük", "politika", "sözleşme", "adres", "uzaktan çalışma"])
+            ):
+                route = "company"
+            else:
+                route = "legal" if is_legal_query(sorgu) else "out_of_scope"
 
         log.info(f"[Route / LLM] '{sorgu[:60]}' -> raw: '{karar[:20]}' -> karar: '{route}'")
 

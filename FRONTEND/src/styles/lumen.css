@@ -28,6 +28,13 @@
   .lumen-nav__cta   { display: none !important; }
 }
 
+/* Form inputs & textareas — kullanıcı girdileri küçük harfe zorlanamaz */
+.lumen-page input,
+.lumen-page textarea,
+.lumen-page select {
+  text-transform: none;
+}
+
 /* Form input focus state — Lumen accent ring */
 .lumen-page input:focus,
 .lumen-page textarea:focus {
@@ -296,7 +303,13 @@
   letter-spacing: 0.10em;
   text-transform: uppercase;
   color: var(--color-muted);
+  /* white-space: nowrap kaldırıldı — callout'lar apparatus ile birlikte 
+     900px altında display:none olduğu için sorun yok,
+     ama görüneceklerse overflow-wrap gerekiliydi */
   white-space: nowrap;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -377,7 +390,7 @@
 }
 .lumen-stat__num {
   font-family: var(--font-display);
-  font-size: clamp(2.25rem, 4vw + 0.5rem, 4.25rem);
+  font-size: clamp(1.75rem, 3.5vw + 0.5rem, 3.5rem);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
   color: var(--color-ink);
@@ -385,6 +398,8 @@
   letter-spacing: var(--tracking-display);
   /* prevent uppercase from globals scope */
   text-transform: none;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 .lumen-stat__label {
   font-family: var(--font-label);

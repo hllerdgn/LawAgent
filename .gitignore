@@ -30,8 +30,11 @@ BACKEND/src/data/*.json
 BACKEND/src/data/*.pkl
 BACKEND/src/data/*.pt
 BACKEND/src/data/qdrant_storage/
+BACKEND/data/
 qdrant_storage/
 *.db
+*.db-shm
+*.db-wal
 *.parquet
 *.index
 

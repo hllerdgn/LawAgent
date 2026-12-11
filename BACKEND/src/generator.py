@@ -9,6 +9,7 @@ import os
 import re
 import time
 import logging
+from contextvars import ContextVar
 from typing import Optional, Dict, Any, List, Tuple
 from pathlib import Path
 from collections import defaultdict
@@ -25,12 +26,51 @@ from src.memory import ConversationMemory
 from src.scope_checker import is_legal_query, is_in_scope_llm, get_route, KAPSAM_DISI_YANITI as _KAPSAM_DISI_YANITI
 from src.pipeline.documents.doc_store import list_documents
 from src.query_processor import is_ictihat_request, QueryIntentRouter, rewrite_query
+from src.admin.usage_store import record_usage as _record_usage
 from services.prompts import (
     SISTEM_PROMPT_TEMPLATE as _SISTEM_PROMPT_TEMPLATE,
     ICTIHAT_PROMPT_TEMPLATE as _ICTIHAT_PROMPT_TEMPLATE,
     SITE_SISTEM_PROMPT_TEMPLATE as _SITE_SISTEM_PROMPT_TEMPLATE,
 )
 from core.logging import log
+
+# İstek bazlı LLM token/gecikme toplayıcı (thread/async izole)
+_ACTIVE_USAGE_TRACKER: ContextVar[Optional[Dict[str, Any]]] = ContextVar(
+    "_ACTIVE_USAGE_TRACKER", default=None
+)
+
+
+def _new_usage_tracker() -> Dict[str, Any]:
+    return {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+        "llm_latency_ms": 0,
+        "llm_calls": 0,
+        "models": [],
+    }
+
+
+def _track_usage(model: str, usage: Any, latency_ms: int) -> None:
+    prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
+    completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+    total_tokens = int(getattr(usage, "total_tokens", 0) or (prompt_tokens + completion_tokens))
+
+    log.info(
+        f"[LLM] model={model} prompt_tokens={prompt_tokens} "
+        f"completion_tokens={completion_tokens} total_tokens={total_tokens} "
+        f"latency_ms={latency_ms}"
+    )
+
+    tracker = _ACTIVE_USAGE_TRACKER.get()
+    if tracker is not None:
+        tracker["prompt_tokens"] += prompt_tokens
+        tracker["completion_tokens"] += completion_tokens
+        tracker["total_tokens"] += total_tokens
+        tracker["llm_latency_ms"] += int(latency_ms)
+        tracker["llm_calls"] += 1
+        if model and model not in tracker["models"]:
+            tracker["models"].append(model)
 
 # Env
 
@@ -95,16 +135,19 @@ def call_groq_completion(
     for model in models_to_try:
         for attempt in range(2):
             try:
+                t_call = time.perf_counter()
                 resp = client.chat.completions.create(
                     model=model,
                     messages=messages,
                     temperature=temperature,
                     max_tokens=max_tokens,
                 )
+                call_latency_ms = int((time.perf_counter() - t_call) * 1000)
                 if model != _CURRENT_WORKING_MODEL:
                     log.info(f"Groq aktif modeli güncellendi: {model}")
                 _CURRENT_WORKING_MODEL = model
                 MODEL_NAME = model
+                _track_usage(model, getattr(resp, "usage", None), call_latency_ms)
                 raw_content = resp.choices[0].message.content or ""
                 return clean_llm_response(raw_content)
             except RateLimitError as rle:
@@ -282,9 +325,62 @@ class LegalGenerator:
 
     # Ana Generate
     def generate(
-        self, sorgu: str, session_id: str = "default", k: Optional[int] = None
+        self,
+        sorgu: str,
+        session_id: str = "default",
+        k: Optional[int] = None,
+        client_id: str = "lawagent-demo",
     ) -> Dict[str, Any]:
         t0 = time.time()
+        tracker = _new_usage_tracker()
+        token = _ACTIVE_USAGE_TRACKER.set(tracker)
+        try:
+            res = self._generate_impl(sorgu=sorgu, session_id=session_id, k=k, t0=t0)
+        finally:
+            _ACTIVE_USAGE_TRACKER.reset(token)
+
+        latency_ms = res.get("sure_ms") or int((time.time() - t0) * 1000)
+        models_used = tracker["models"] or ([MODEL_NAME] if tracker["llm_calls"] > 0 else ["none"])
+        model_label = ", ".join(models_used)
+
+        metadata = {
+            "model": model_label,
+            "prompt_tokens": tracker["prompt_tokens"],
+            "completion_tokens": tracker["completion_tokens"],
+            "total_tokens": tracker["total_tokens"],
+            "latency_ms": latency_ms,
+            "llm_latency_ms": tracker["llm_latency_ms"],
+            "llm_calls": tracker["llm_calls"],
+        }
+
+        if not res.get("error"):
+            res["metadata"] = metadata
+            log.info(
+                f"[Observability] query='{sorgu[:80]}' intent={res.get('intent')} "
+                f"model={model_label} prompt_tokens={tracker['prompt_tokens']} "
+                f"completion_tokens={tracker['completion_tokens']} total_tokens={tracker['total_tokens']} "
+                f"latency_ms={latency_ms} llm_calls={tracker['llm_calls']}"
+            )
+            _record_usage(
+                session_id=session_id,
+                client_id=client_id,
+                query=sorgu,
+                intent=res.get("intent"),
+                model=model_label,
+                prompt_tokens=tracker["prompt_tokens"],
+                completion_tokens=tracker["completion_tokens"],
+                total_tokens=tracker["total_tokens"],
+                latency_ms=latency_ms,
+                llm_latency_ms=tracker["llm_latency_ms"],
+                llm_calls=tracker["llm_calls"],
+                filtered=bool(res.get("filtered", False)),
+            )
+
+        return res
+
+    def _generate_impl(
+        self, sorgu: str, session_id: str, k: Optional[int], t0: float
+    ) -> Dict[str, Any]:
         sorgu_temiz = sorgu.lower().strip()
         history = self.memory.get_history(session_id)
 
@@ -432,8 +528,8 @@ class LegalGenerator:
                         chunks.append(c)
                 chunks = chunks[:k]
 
-            # Site document kontrolü
-            has_site_doc = any(c.get("source") in ("site_document", "company_document") for c in chunks)
+            # Şirket belgesi kontrolü
+            has_company_doc = any(c.get("source") == "company_document" for c in chunks)
 
             # OUT_OF_SCOPE
             if not chunks:
@@ -454,9 +550,9 @@ class LegalGenerator:
             # Tüm chunk'ları belleğe kaydet (içtihat aşaması için)
             self.memory.save_chunks(session_id, chunks)
 
-            # Mevzuat veya Site Belgesi odaklı yapılandırılmış bağlam
+            # Mevzuat veya Şirket Belgesi odaklı yapılandırılmış bağlam
             context_str, source_map = build_context(chunks)
-            if has_site_doc:
+            if has_company_doc:
                 sistem_prompt = _SITE_SISTEM_PROMPT_TEMPLATE.format(context=context_str)
             else:
                 sistem_prompt = _SISTEM_PROMPT_TEMPLATE.format(
@@ -483,6 +579,7 @@ class LegalGenerator:
                     try:
                         import groq as _groq_mod
                         _fb_client = _groq_mod.Groq(api_key=GROQ_API_KEY)
+                        t_fb = time.perf_counter()
                         _fb_resp = _fb_client.chat.completions.create(
                             model=_fallback,
                             messages=[
@@ -492,6 +589,7 @@ class LegalGenerator:
                             temperature=0.1,
                             max_tokens=2500,
                         )
+                        _track_usage(_fallback, getattr(_fb_resp, "usage", None), int((time.perf_counter() - t_fb) * 1000))
                         _fb_yanit = clean_llm_response(_fb_resp.choices[0].message.content or "")
                         if _fb_yanit.strip():
                             yanit = _fb_yanit
@@ -555,5 +653,257 @@ class LegalGenerator:
                 "sources": [],
                 "error": str(e),
             }
+
+    # ── Streaming Generate ────────────────────────────────────────────────────
+    def generate_stream(
+        self, sorgu: str, session_id: str = "default", k=None, client_id: str = "lawagent-demo"
+    ):
+        """Token token SSE streaming generator."""
+        import json as _json
+        import re as _re
+        import time as _time
+        t0 = _time.time()
+        tracker = _new_usage_tracker()
+        token = _ACTIVE_USAGE_TRACKER.set(tracker)
+        sorgu_temiz = sorgu.lower().strip()
+        history = self.memory.get_history(session_id)
+
+        # 1. Selamlama
+        if sorgu_temiz in {"selam", "merhaba", "sa", "as", "günaydın", "iyi günler"}:
+            greeting = (
+                "Merhaba! Ben LawAgent AI. Türk Borçlar, Ticaret ve Tüketici Hukuku "
+                "alanlarında size yardımcı olabilirim."
+            )
+            self.memory.add_exchange(session_id, sorgu, greeting)
+            for ch in greeting:
+                yield f"data: {ch}\n\n"
+            meta = _json.dumps({"sources": [], "intent": "GREETING", "sure_ms": int((_time.time()-t0)*1000), "filtered": False}, ensure_ascii=False)
+            yield f"data: [DONE]:{meta}\n\n"
+            return
+
+        # 2. İçtihat talebi
+        if is_ictihat_request(sorgu, history):
+            result = self._generate_ictihat_only(session_id)
+            answer = result.get("answer", "")
+            for ch in answer:
+                yield f"data: {ch}\n\n"
+            meta = _json.dumps({"sources": result.get("sources", []), "intent": "ICTIHAT_DETAIL", "sure_ms": int((_time.time()-t0)*1000), "filtered": False}, ensure_ascii=False)
+            yield f"data: [DONE]:{meta}\n\n"
+            return
+
+        # 3. Şirket dokümanları
+        company_docs = []
+        try:
+            company_docs = [d for d in list_documents() if d.status == "indexed"]
+        except Exception as _de:
+            log.warning(f"Doküman listesi alınamadı: {_de}")
+        company_titles = [d.filename for d in company_docs]
+
+        # 4. Route & Scope
+        route = get_route(self.client, sorgu, call_groq_completion, company_titles)
+        if route == "out_of_scope":
+            self.memory.add_exchange(session_id, sorgu, _KAPSAM_DISI_YANITI)
+            for ch in _KAPSAM_DISI_YANITI:
+                yield f"data: {ch}\n\n"
+            meta = _json.dumps({"sources": [], "intent": "OUT_OF_SCOPE", "sure_ms": int((_time.time()-t0)*1000), "filtered": True}, ensure_ascii=False)
+            yield f"data: [DONE]:{meta}\n\n"
+            return
+
+        # 5. Şirket belgesi rotası
+        if route == "company":
+            c_k = k or 5
+            company_chunks = self.retriever.retrieve_company(sorgu, k=c_k)
+            if not company_chunks:
+                msg = "Sorduğunuz konuyla ilgili şirket/avukat belgelerinde bilgi bulunamadı."
+                self.memory.add_exchange(session_id, sorgu, msg)
+                for ch in msg:
+                    yield f"data: {ch}\n\n"
+                meta = _json.dumps({"sources": [], "intent": "COMPANY_DOCUMENTS", "sure_ms": int((_time.time()-t0)*1000), "filtered": False}, ensure_ascii=False)
+                yield f"data: [DONE]:{meta}\n\n"
+                return
+            self.memory.save_chunks(session_id, company_chunks)
+            context_str, source_map = build_context(company_chunks)
+            sistem_prompt = _SITE_SISTEM_PROMPT_TEMPLATE.format(context=context_str)
+            full_answer = ""
+            try:
+                stream = self.client.chat.completions.create(
+                    model=_CURRENT_WORKING_MODEL,
+                    messages=[{"role": "system", "content": sistem_prompt}, {"role": "user", "content": f"SORU: {sorgu}"}],
+                    temperature=0.1, max_tokens=2500, stream=True,
+                )
+                for chunk in stream:
+                    delta = chunk.choices[0].delta.content or ""
+                    if delta:
+                        full_answer += delta
+                        yield f"data: {delta}\n\n"
+            except Exception as e:
+                yield "data: [ERROR]:LLM akış hatası oluştu.\n\n"
+                return
+            full_answer = full_post_process(full_answer)
+            _, validated_sources, _ = validate_and_extract_citations(full_answer, source_map, fallback_chunks=company_chunks)
+            self.memory.add_exchange(session_id, sorgu, full_answer)
+            meta = _json.dumps({"sources": validated_sources, "intent": "COMPANY_DOCUMENTS", "sure_ms": int((_time.time()-t0)*1000), "filtered": False}, ensure_ascii=False)
+            yield f"data: [DONE]:{meta}\n\n"
+            return
+
+        # 6. Hukuki mevzuat yolu
+        try:
+            intent, recommended_k = self.intent_router.detect_intent(sorgu)
+            k = k or recommended_k or self.default_k
+            legal_analysis = analyze_legal_query(sorgu)
+            legal_role_ctx = build_legal_role_context(legal_analysis)
+            concept_rule = get_concept_distinction_rule()
+            yeni_sorgu = rewrite_query(self.client, sorgu, call_groq_completion)
+            history_context = self.memory.get_context_string(session_id)
+            direct_article_match = _re.search(r"(?:m\.|madde)?\s*\d+", sorgu, _re.IGNORECASE)
+            retrieval_sorgu = sorgu if direct_article_match else (
+                f"{history_context}{sorgu}".strip() if history_context else sorgu
+            )
+            chunks = self.retriever.retrieve(retrieval_sorgu, k=k)
+            is_hybrid_query = any(
+                kw in sorgu.lower()
+                for kw in ["avukat", "şirket", "büro", "müvekkil", "danışman"]
+                + [t.lower() for t in company_titles]
+            )
+            if company_titles and is_hybrid_query:
+                try:
+                    comp_hybrid = self.retriever.retrieve_company(sorgu, k=2)
+                    for ch2 in comp_hybrid:
+                        if ch2.get("skor", 0) > 0.35:
+                            chunks.append(ch2)
+                except Exception:
+                    pass
+            if len(chunks) < 3 and yeni_sorgu != sorgu:
+                ek = self.retriever.retrieve(sorgu, k=k)
+                mevcut = {c["chunk_id"] for c in chunks}
+                for c in ek:
+                    if c["chunk_id"] not in mevcut:
+                        chunks.append(c)
+                chunks = chunks[:k]
+            has_company_doc = any(c.get("source") == "company_document" for c in chunks)
+            if not chunks:
+                msg = "Üzgünüm, bu konu uzmanlık alanım olan TBK, TTK ve TKHK dışında kalmaktadır."
+                self.memory.add_exchange(session_id, sorgu, msg)
+                for ch in msg:
+                    yield f"data: {ch}\n\n"
+                meta = _json.dumps({"sources": [], "intent": "OUT_OF_SCOPE", "sure_ms": int((_time.time()-t0)*1000), "filtered": False}, ensure_ascii=False)
+                yield f"data: [DONE]:{meta}\n\n"
+                return
+            self.memory.save_chunks(session_id, chunks)
+            context_str, source_map = build_context(chunks)
+            if has_company_doc:
+                sistem_prompt = _SITE_SISTEM_PROMPT_TEMPLATE.format(context=context_str)
+            else:
+                sistem_prompt = _SISTEM_PROMPT_TEMPLATE.format(
+                    context=context_str, legal_role_context=legal_role_ctx, concept_distinction_rule=concept_rule,
+                )
+            messages_payload = [{"role": "system", "content": sistem_prompt}, {"role": "user", "content": f"SORU: {sorgu}"}]
+            full_answer = ""
+            models_to_try = [_CURRENT_WORKING_MODEL] + [m for m in GROQ_CANDIDATE_MODELS if m != _CURRENT_WORKING_MODEL]
+            stream_ok = False
+            for model in models_to_try:
+                try:
+                    t_stream_start = _time.perf_counter()
+                    stream = self.client.chat.completions.create(
+                        model=model,
+                        messages=messages_payload,
+                        temperature=0.1,
+                        max_tokens=2500,
+                        stream=True,
+                        stream_options={"include_usage": True},
+                    )
+                    stream_usage = None
+                    for chunk in stream:
+                        chunk_usage = getattr(chunk, "usage", None) or getattr(
+                            getattr(chunk, "x_groq", None), "usage", None
+                        )
+                        if chunk_usage:
+                            stream_usage = chunk_usage
+                        if chunk.choices:
+                            delta = chunk.choices[0].delta.content or ""
+                            if delta:
+                                full_answer += delta
+                                yield f"data: {delta}\n\n"
+                    stream_latency_ms = int((_time.perf_counter() - t_stream_start) * 1000)
+                    _track_usage(model, stream_usage, stream_latency_ms)
+                    stream_ok = True
+                    break
+                except RateLimitError:
+                    continue
+                except Exception as e:
+                    if any(t in str(e).lower() for t in ["not exist", "decommissioned", "not found", "404", "400"]):
+                        continue
+                    raise e
+            if not stream_ok:
+                yield "data: [ERROR]:Kullanılabilir model bulunamadı.\n\n"
+                return
+            full_answer = full_post_process(full_answer)
+            _, validated_sources, is_grounded = validate_and_extract_citations(full_answer, source_map, fallback_chunks=chunks)
+            is_faithful, validation_warning, _ = self.hallucination_validator.validate_faithfulness(full_answer, chunks)
+            self.memory.add_exchange(session_id, sorgu, full_answer)
+            total_ms = int((_time.time() - t0) * 1000)
+            models_used = tracker["models"] or [MODEL_NAME]
+            model_label = ", ".join(models_used)
+            metadata = {
+                "model": model_label,
+                "prompt_tokens": tracker["prompt_tokens"],
+                "completion_tokens": tracker["completion_tokens"],
+                "total_tokens": tracker["total_tokens"],
+                "latency_ms": total_ms,
+                "llm_latency_ms": tracker["llm_latency_ms"],
+                "llm_calls": tracker["llm_calls"],
+            }
+            log.info(
+                f"[Observability/Stream] query='{sorgu[:80]}' intent={intent} "
+                f"model={model_label} prompt_tokens={tracker['prompt_tokens']} "
+                f"completion_tokens={tracker['completion_tokens']} total_tokens={tracker['total_tokens']} "
+                f"latency_ms={total_ms} llm_calls={tracker['llm_calls']}"
+            )
+            _record_usage(
+                session_id=session_id,
+                client_id=client_id,
+                query=sorgu,
+                intent=intent,
+                model=model_label,
+                prompt_tokens=tracker["prompt_tokens"],
+                completion_tokens=tracker["completion_tokens"],
+                total_tokens=tracker["total_tokens"],
+                latency_ms=total_ms,
+                llm_latency_ms=tracker["llm_latency_ms"],
+                llm_calls=tracker["llm_calls"],
+                filtered=False,
+            )
+            meta = _json.dumps({
+                "sources": validated_sources, "intent": intent,
+                "query_rewritten": yeni_sorgu if yeni_sorgu != sorgu else None,
+                "hallucination_check": {"is_faithful": is_faithful, "warning": validation_warning, "is_grounded": is_grounded},
+                "sure_ms": total_ms, "filtered": False,
+                "metadata": metadata,
+            }, ensure_ascii=False)
+            yield f"data: [DONE]:{meta}\n\n"
+        except RateLimitError:
+            yield "data: [ERROR]:Şu an çok fazla istek var, lütfen biraz bekleyin.\n\n"
+        except APITimeoutError:
+            yield "data: [ERROR]:Sunucu yanıt vermedi, lütfen tekrar deneyin.\n\n"
+        except Exception as e:
+            log.exception(f"[Stream] Kritik Hata: {e}")
+            yield "data: [ERROR]:Teknik bir aksaklık oluştu.\n\n"
+        finally:
+            _ACTIVE_USAGE_TRACKER.reset(token)
+
+
+# Singleton Generator
+
+_generator_instance: Optional[LegalGenerator] = None
+
+
+def get_generator() -> LegalGenerator:
+    global _generator_instance
+    if _generator_instance is None:
+        from src.config.settings import settings
+        log.info("[Startup] LegalGenerator yükleniyor...")
+        _generator_instance = LegalGenerator(k=settings.DEFAULT_ASK_K)
+        log.info("[Startup] LegalGenerator hazır.")
+    return _generator_instance
 
 

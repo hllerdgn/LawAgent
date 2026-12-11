@@ -184,7 +184,7 @@ function formatSourceLabel(source: LawSource): string {
     return `${kanun} ${madde}`;
   }
   
-  if (kanun.toLowerCase().includes("belge") || kanun.toLowerCase().includes("site_document")) {
+  if (kanun.toLowerCase().includes("belge") || kanun.toLowerCase().includes("şirket")) {
     return `${kanun}: ${madde}`;
   }
   
@@ -210,7 +210,7 @@ function formatChipLabel(source: LawSource): string {
     return `${kanun} ${shortMadde}`;
   }
   
-  if (kanun.toLowerCase().includes("belge") || kanun.toLowerCase().includes("site_document")) {
+  if (kanun.toLowerCase().includes("belge") || kanun.toLowerCase().includes("şirket")) {
     return `${kanun}: ${madde}`;
   }
   
@@ -298,6 +298,7 @@ interface Message {
   sender: "bot" | "user" | "system";
   sources?: LawSource[];
   isLoading?: boolean;
+  isStreaming?: boolean;
   content?: string;
   actions?: string[];
   actionsDisabled?: boolean;
@@ -488,14 +489,14 @@ const MessageBubble = ({
       >
         <div
           className={cn(
-            "rounded-2xl text-[13px] leading-relaxed shadow-xs",
+            "rounded-2xl text-[13.5px] leading-relaxed shadow-xs",
             message.sender === "user"
               ? "bg-[var(--color-accent)] text-[var(--color-paper)] rounded-br-md px-3.5 py-2.5"
               : isSystem
                 ? "bg-[var(--color-paper-2)] text-[var(--color-muted)] text-center rounded-xl border border-[var(--color-rule)] px-4 py-2"
                 : "bg-[var(--color-paper)] text-[var(--color-ink)] rounded-2xl rounded-tl-none border border-[var(--color-rule)] px-4 py-3.5",
           )}
-          style={{ fontFamily: "var(--font-body)", textTransform: "lowercase" }}
+          style={{ fontFamily: "var(--font-body)", overflowWrap: "break-word", textTransform: "none" }}
         >
           {message.isLoading ? (
             <div className="flex items-center gap-2.5" style={{ color: "var(--color-ink-2)" }}>
@@ -522,16 +523,23 @@ const MessageBubble = ({
               {message.sender === "bot" && !isSystem ? (() => {
                 const botResponse = parseBotResponse(message.content || message.text || "");
                 const isCurrentTyping = activeTypingMessageId === message.id;
+                const isLiveStream = (message as any).isStreaming && isCurrentTyping;
                 return (
                   <>
                     <BotMessageContent
                       content={botResponse.explanation}
-                      enableTypewriter={true}
+                      enableTypewriter={!isLiveStream}
                       shouldStopTyping={
                         shouldStopTyping && isCurrentTyping
                       }
                       onTypingStatusChange={onTypingStatusChange}
                     />
+                    {isLiveStream && (
+                      <span
+                        className="inline-block w-[2px] h-[1em] ml-0.5 align-middle animate-pulse"
+                        style={{ background: "var(--color-accent)", borderRadius: "1px" }}
+                      />
+                    )}
                     
                     {/* Unique Sources list inside card */}
                     {message.sources && message.sources.length > 0 && !isCurrentTyping && (
@@ -715,7 +723,7 @@ export function ChatbotWidget() {
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [dimensions, setDimensions] = useState({
-    width: 420,
+    width: 400,
     height: 600,
   });
 
@@ -874,18 +882,178 @@ export function ChatbotWidget() {
     localStorage.setItem("chatbot_session_id", sessionId);
 
     const sendRequest = async () => {
+      const primaryStreamUrl = "https://hllerdgn-lawagent-backend.hf.space/ask/stream";
+      const fallbackStreamUrls = [
+        "http://localhost:7860/ask/stream",
+        "http://localhost:8000/ask/stream",
+      ];
+      // Non-streaming fallback URLs (for environments that don't support SSE)
       const primaryUrl = "https://hllerdgn-lawagent-backend.hf.space/ask";
       const fallbackUrls = [
         "http://localhost:7860/ask",
-        "http://localhost:8000/ask"
+        "http://localhost:8000/ask",
       ];
-      
+
       const payload = JSON.stringify({
         query: messageText,
         session_id: sessionId,
         k: parseInt(localStorage.getItem('lawagent_rag_k') || '7', 10),
       });
 
+      // ── SSE Streaming Attempt ────────────────────────────────────────────────
+      const attemptStream = async (targetUrl: string): Promise<boolean> => {
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+        let streamingMessageId: number | null = null;
+        let accumulatedText = "";
+
+        try {
+          const res = await fetch(targetUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: payload,
+            signal: controller.signal,
+            mode: "cors",
+          });
+
+          if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder("utf-8");
+          let buffer = "";
+
+          // Remove loading spinner and create streaming message
+          setMessages((prev) => prev.filter((msg) => msg.id !== botLoadingId));
+          streamingMessageId = botLoadingId;
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: streamingMessageId!,
+              text: "",
+              content: "",
+              sender: "bot",
+              actions: [],
+              sources: [],
+              isLoading: false,
+              actionsDisabled: false,
+              isStreaming: true,
+            } as any,
+          ]);
+          setActiveTypingMessageId(streamingMessageId);
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n\n");
+            buffer = lines.pop() ?? "";
+
+            for (const line of lines) {
+              if (!line.startsWith("data: ")) continue;
+              const data = line.slice(6);
+
+              if (data.startsWith("[DONE]:")) {
+                // Final metadata event
+                try {
+                  const meta = JSON.parse(data.slice(7));
+                  const apiSources: LawSource[] = (meta.sources || []).map(
+                    (s: { kanun?: string; madde?: string; ozet?: string }) => ({
+                      kanun: s.kanun || "Mevzuat",
+                      madde: s.madde || "",
+                      ozet: s.ozet || "",
+                    })
+                  );
+                  const parsed = parseMessage(accumulatedText);
+                  // Update message with sources and mark streaming done
+                  setMessages((prev) =>
+                    prev.map((msg) =>
+                      msg.id === streamingMessageId
+                        ? {
+                            ...msg,
+                            text: parsed.content,
+                            content: parsed.content,
+                            actions: parsed.actions,
+                            sources: apiSources,
+                            actionsDisabled: false,
+                          }
+                        : msg
+                    )
+                  );
+                  // Telemetry
+                  try {
+                    const nowStr = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+                    const newRecord = {
+                      name: `Anonim Oturum #${sessionId.slice(-4)}`,
+                      subject: messageText,
+                      answer: parsed.content.length > 220 ? parsed.content.slice(0, 220) + "..." : parsed.content,
+                      date: `Bugün ${nowStr}`,
+                      raw_date: new Date().toISOString(),
+                    };
+                    const existingStr = localStorage.getItem('lawagent_recent_queries');
+                    const existing = existingStr ? JSON.parse(existingStr) : [];
+                    const updated = [newRecord, ...existing.filter((q: any) => q.subject !== messageText)].slice(0, 20);
+                    localStorage.setItem('lawagent_recent_queries', JSON.stringify(updated));
+                    window.dispatchEvent(new Event('lawagent_queries_updated'));
+                  } catch (e) {}
+
+                  setTimeout(() => {
+                    setVisibleActions((prev) => ({ ...prev, [streamingMessageId!]: true }));
+                  }, 400);
+                } catch (e) {
+                  console.warn("[Stream] [DONE] parse hatası:", e);
+                }
+              } else if (data.startsWith("[ERROR]:")) {
+                const errMsg = data.slice(8);
+                setMessages((prev) =>
+                  prev.map((msg) =>
+                    msg.id === streamingMessageId
+                      ? { ...msg, text: errMsg, content: errMsg, isLoading: false }
+                      : msg
+                  )
+                );
+              } else {
+                // Regular token — append to accumulated text and update message live
+                accumulatedText += data;
+                const liveContent = accumulatedText;
+                setMessages((prev) =>
+                  prev.map((msg) =>
+                    msg.id === streamingMessageId
+                      ? { ...msg, text: liveContent, content: liveContent }
+                      : msg
+                  )
+                );
+              }
+            }
+          }
+
+          if (connectionStatus === "offline") setConnectionStatus("online");
+          return true;
+        } catch (e: any) {
+          if (e?.name === "AbortError") return false; // user stopped
+          console.warn(`[Stream] ${targetUrl} başarısız:`, e);
+          // Remove partial streaming message if we started one
+          if (streamingMessageId) {
+            setMessages((prev) => prev.filter((msg) => msg.id !== streamingMessageId));
+            // Restore loading message so fallback JSON can replace it
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: botLoadingId,
+                text: currentLoadingTip,
+                sender: "bot",
+                isLoading: true,
+                content: currentLoadingTip,
+                actions: [],
+              },
+            ]);
+            streamingMessageId = null;
+          }
+          return false;
+        }
+      };
+
+      // ── JSON Fallback (non-streaming) ────────────────────────────────────────
       const attemptFetch = async (targetUrl: string, timeoutMs: number) => {
         const controller = new AbortController();
         abortControllerRef.current = controller;
@@ -893,14 +1061,10 @@ export function ChatbotWidget() {
         try {
           const res = await fetch(targetUrl, {
             method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Accept: "application/json",
-            },
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
             body: payload,
             signal: controller.signal,
             mode: "cors",
-            redirect: "follow",
           });
           clearTimeout(timeoutId);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -912,44 +1076,37 @@ export function ChatbotWidget() {
       };
 
       try {
-        let data = null;
+        // 1. Try primary stream URL
+        let streamOk = await attemptStream(primaryStreamUrl);
+        if (streamOk) return true;
 
-        // 1. Öncelik: Hugging Face Space (35 saniye — LLM scope check + retrieval + yanıt üretimi)
+        // 2. Try local stream fallbacks
+        for (const url of fallbackStreamUrls) {
+          streamOk = await attemptStream(url);
+          if (streamOk) return true;
+        }
+
+        // 3. Fallback to classic JSON /ask
+        let data: any = null;
         try {
           data = await attemptFetch(primaryUrl, 35000);
-        } catch (hfError) {
-          console.warn("Hugging Face Space hızlı yanıt vermedi veya uykuda. Localhost deneniyor...", hfError);
-          // 2. Öncelik: Localhost sunucuları (7860 & 8000)
-          for (const fallbackUrl of fallbackUrls) {
-            try {
-              data = await attemptFetch(fallbackUrl, 10000);
-              console.log(`Localhost (${fallbackUrl}) üzerinden yanıt alındı.`);
-              break;
-            } catch (localErr) {
-              console.warn(`Fallback ${fallbackUrl} erişilemedi.`);
-            }
+        } catch {
+          for (const url of fallbackUrls) {
+            try { data = await attemptFetch(url, 10000); break; } catch {}
           }
         }
+        if (!data) data = await attemptFetch(primaryUrl, 45000);
 
-        // 3. Öncelik: Eğer localhost açık değilse, HF Space uykudan uyanana kadar bekle (Cold Start)
-        if (!data) {
-          console.log("Local sunucu yok. HF Space Cold Start uyanışı bekleniyor...");
-          data = await attemptFetch(primaryUrl, 45000);
-        }
-        let rawAnswer =
-          data.answer || data.response || data.text || "Yanıt alınamadı.";
-        let parsed = parseMessage(rawAnswer);
+        const rawAnswer = data.answer || data.response || data.text || "Yanıt alınamadı.";
+        const parsed = parseMessage(rawAnswer);
         const enrichedContent = enrichLegalLinks(parsed.content);
-
-        // Extract sources from API response
         const apiSources: LawSource[] = (data.sources || []).map(
           (s: { kanun?: string; madde?: string; ozet?: string }) => ({
             kanun: s.kanun || "Mevzuat",
             madde: s.madde || "",
             ozet: s.ozet || "",
-          }),
+          })
         );
-
         setMessages((prev) => prev.filter((msg) => msg.id !== botLoadingId));
         const newMessageId = botLoadingId;
         setMessages((prev) => [
@@ -965,7 +1122,6 @@ export function ChatbotWidget() {
             actionsDisabled: false,
           },
         ]);
-        // Save query to localStorage for Live User Feed telemetry
         try {
           const nowStr = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
           const newRecord = {
@@ -981,14 +1137,11 @@ export function ChatbotWidget() {
           localStorage.setItem('lawagent_recent_queries', JSON.stringify(updated));
           window.dispatchEvent(new Event('lawagent_queries_updated'));
         } catch (e) {}
-
         if (connectionStatus === "offline") setConnectionStatus("online");
         return true;
       } catch (error: any) {
         console.error("API hatası:", error);
-        // Cold start tespiti: AbortError = timeout (HF Space uykudan uyanıyor)
-        const isColdStart =
-          error?.name === "AbortError" || error?.message?.includes("aborted");
+        const isColdStart = error?.name === "AbortError" || error?.message?.includes("aborted");
         const friendlyMessages = isColdStart
           ? [
               "⏳ Sunucu başlatılıyor, lütfen birkaç saniye bekleyin ve tekrar deneyin.",
@@ -999,22 +1152,13 @@ export function ChatbotWidget() {
               "Geçici bir teknik aksaklık oluştu.",
               "Bağlantıda kısa süreli bir sorun oluştu. Sorunuz kaybolmadı, tekrar deneyebilirsiniz.",
             ];
-        const fallbackText =
-          friendlyMessages[Math.floor(Math.random() * friendlyMessages.length)];
+        const fallbackText = friendlyMessages[Math.floor(Math.random() * friendlyMessages.length)];
         setMessages((prev) =>
           prev.map((msg) =>
             msg.id === botLoadingId
-              ? {
-                  ...msg,
-                  text: fallbackText,
-                  content: fallbackText,
-                  actions: [],
-                  sources: [],
-                  isLoading: false,
-                  actionsDisabled: false,
-                }
-              : msg,
-          ),
+              ? { ...msg, text: fallbackText, content: fallbackText, actions: [], sources: [], isLoading: false, actionsDisabled: false }
+              : msg
+          )
         );
         return false;
       }
@@ -1112,9 +1256,9 @@ export function ChatbotWidget() {
       <div className="fixed bottom-6 right-6 z-50 group/tooltip">
         {!isOpen && (
           <div className="absolute bottom-full right-0 mb-2 opacity-0 group-hover/tooltip:opacity-100 transition-opacity duration-200 pointer-events-none">
-            <div className="bg-gray-900 text-white px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap shadow-lg">
+            <div className="bg-gray-900 text-white px-3 py-1.5 rounded-lg text-xs font-medium shadow-lg max-w-[160px] text-center">
               AI Hukuk Asistanı ile konuş
-              <div className="absolute top-full right-6 w-0 h-0 border-l-8 border-r-8 border-t-8 border-transparent border-t-gray-900"></div>
+              <div className="absolute top-full right-5 w-0 h-0 border-l-4 border-r-4 border-t-4 border-transparent border-t-gray-900"></div>
             </div>
           </div>
         )}
@@ -1156,8 +1300,8 @@ export function ChatbotWidget() {
               ? {
                   width: `${dimensions.width}px`,
                   height: `${dimensions.height}px`,
-                  maxWidth: "90vw",
-                  maxHeight: "90vh",
+                  maxWidth: "calc(100vw - 2rem)",
+                  maxHeight: "calc(100vh - 6rem)",
                 }
               : {}),
           }}
@@ -1389,9 +1533,10 @@ export function ChatbotWidget() {
                   style={{
                     fontFamily: "var(--font-body)",
                     color: "var(--color-ink)",
-                    textTransform: "lowercase",
+                    textTransform: "none",
                   }}
                   disabled={connectionStatus === "offline"}
+                  aria-label="Hukuki sorunuz"
                 />
               </div>
               <button
@@ -1402,6 +1547,7 @@ export function ChatbotWidget() {
                   background: "var(--color-accent)",
                   color: "var(--color-paper)",
                 }}
+                aria-label="Soruyu Gönder"
               >
                 <Send className="w-4 h-4" />
               </button>
@@ -1429,7 +1575,7 @@ export function ChatbotWidget() {
           onClick={() => setShowSourceModal(false)}
         >
           <div
-            className="rounded-2xl shadow-2xl max-w-lg w-full p-6 animate-scaleIn"
+            className="rounded-2xl shadow-2xl w-full max-w-lg p-5 sm:p-6 animate-scaleIn mx-4 sm:mx-0"
             style={{
               background: "var(--color-paper)",
               border: "1px solid var(--color-rule)",
@@ -1483,15 +1629,20 @@ export function ChatbotWidget() {
               </button>
             </div>
             <div
-              className="p-5 rounded-xl border-l-3"
+              className="p-4 rounded-xl"
               style={{
                 background: "var(--color-paper-2)",
-                borderColor: "var(--color-accent)",
+                borderLeft: "3px solid var(--color-accent)",
               }}
             >
               <p
                 className="text-sm leading-relaxed"
-                style={{ color: "var(--color-ink)", textTransform: "lowercase" }}
+                style={{
+                  color: "var(--color-ink)",
+                  textTransform: "lowercase",
+                  overflowWrap: "break-word",
+                  wordBreak: "break-word",
+                }}
               >
                 "{selectedSource.ozet}"
               </p>
@@ -1511,34 +1662,24 @@ export function ChatbotWidget() {
 
       <style>{`
         @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-        @keyframes messageIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-        @keyframes scaleIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
-        @keyframes fadeSlideIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes messageIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes scaleIn { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+        @keyframes fadeSlideIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
         .animate-fadeSlideIn { animation: fadeSlideIn 0.2s ease-out forwards; }
-        .animate-fadeIn { animation: fadeIn 0.3s ease-out; }
-        .animate-messageIn { animation: messageIn 0.25s ease-out forwards; }
-        .animate-scaleIn { animation: scaleIn 0.2s ease-out; }
-        .overflow-y-auto::-webkit-scrollbar { width: 6px; }
-        .overflow-y-auto::-webkit-scrollbar-track { background: #f0f2f5; border-radius: 10px; }
-        .overflow-y-auto::-webkit-scrollbar-thumb { background: #C89C5D; border-radius: 10px; }
+        .animate-fadeIn { animation: fadeIn 0.25s ease-out; }
+        .animate-messageIn { animation: messageIn 0.2s ease-out forwards; }
+        .animate-scaleIn { animation: scaleIn 0.18s ease-out; }
+        .overflow-y-auto::-webkit-scrollbar { width: 5px; }
+        .overflow-y-auto::-webkit-scrollbar-track { background: transparent; }
+        .overflow-y-auto::-webkit-scrollbar-thumb { background: var(--color-rule); border-radius: 10px; }
         .cursor-nwse-resize { cursor: nwse-resize; }
         ${isResizing ? "body { user-select: none; }" : ""}
 
-        /* Source chip styles - poster design */
-        .source-chip-btn {
-          background: #fef3c7;
-          color: #92400e;
-          border: 1px solid #fde68a;
-        }
-        .source-chip-btn:hover {
-          background: #fde68a;
-          border-color: #C89C5D;
-          box-shadow: 0 2px 8px rgba(200, 156, 93, 0.2);
-        }
-
-        /* Category chip hover effect */
-        .category-chip:hover {
-          transform: translateY(-1px);
+        @media (prefers-reduced-motion: reduce) {
+          .animate-fadeSlideIn,
+          .animate-fadeIn,
+          .animate-messageIn,
+          .animate-scaleIn { animation: none; opacity: 1; transform: none; }
         }
       `}</style>
     </>

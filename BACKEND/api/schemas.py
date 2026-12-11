@@ -43,6 +43,10 @@ class AskResponse(BaseModel):
     sure_ms: int = Field(default=0, description="Toplam işlem süresi (milisaniye)")
     filtered: bool = Field(default=False, description="Kapsam dışı veya filtrelenmiş mi?")
     error: Optional[str] = Field(default=None, description="Hata mesajı (varsa)")
+    metadata: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="LLM token kullanımı (prompt/completion/total), model ve gecikme metrikleri",
+    )
 
 
 class DocumentUploadResponse(BaseModel):

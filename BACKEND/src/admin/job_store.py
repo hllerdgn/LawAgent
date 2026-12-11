@@ -16,8 +16,11 @@ from enum import Enum
 from pathlib import Path
 from typing import Optional
 
-# DB dosyası BACKEND/ altında
-_DB_PATH = Path(__file__).resolve().parent.parent.parent / "jobs.db"
+from src.config.settings import DATA_DIR
+
+DB_PATH = DATA_DIR / "jobs.db"
+_DB_PATH = DB_PATH
+
 
 _lock = threading.Lock()
 _conn: Optional[sqlite3.Connection] = None

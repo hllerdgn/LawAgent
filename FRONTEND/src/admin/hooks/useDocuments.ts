@@ -4,7 +4,13 @@
 
 import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
 import { adminFetch } from '../api/adminClient';
-import type { DocumentRecord, DocumentUploadResponse, ChunksResponse } from '../types';
+import type {
+  DocumentRecord,
+  DocumentDetailRecord,
+  DocumentUploadResponse,
+  ChunksResponse,
+  PreprocessResponse,
+} from '../types';
 
 interface DocumentListResponse {
   documents: DocumentRecord[];
@@ -17,10 +23,20 @@ export function useDocuments() {
     queryFn: () => adminFetch<DocumentListResponse>('/admin/documents'),
     refetchInterval: (query) => {
       const data = query.state.data;
-      const hasProcessing = data?.documents?.some((d) => d.status === 'processing');
-      return hasProcessing ? 3000 : 10000;
+      const ACTIVE = ['processing', 'uploading', 'preprocessing', 'chunking'];
+      const hasActive = data?.documents?.some((d) => ACTIVE.includes(d.status));
+      return hasActive ? 2000 : 10000;
     },
     staleTime: 2000,
+  });
+}
+
+export function useDocumentDetail(docId: string | null) {
+  return useQuery<DocumentDetailRecord>({
+    queryKey: ['admin', 'document-detail', docId],
+    queryFn: () => adminFetch<DocumentDetailRecord>(`/admin/documents/${docId}`),
+    enabled: !!docId,
+    staleTime: 5000,
   });
 }
 
@@ -95,3 +111,59 @@ export function useShiftBoundary(docId: string) {
     },
   });
 }
+
+export interface RechunkParams {
+  targetCount: number;
+  force?: boolean;
+}
+
+export function useRechunk(docId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<import('../types').RechunkResponse, Error, RechunkParams | number>({
+    mutationFn: (variables) => {
+      const targetCount = typeof variables === 'number' ? variables : variables.targetCount;
+      const force = typeof variables === 'number' ? false : (variables.force ?? false);
+      return adminFetch<import('../types').RechunkResponse>(
+        `/admin/documents/${docId}/chunks/rechunk?target_count=${targetCount}&force=${force}`,
+        { method: 'POST' }
+      );
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin', 'document-chunks', docId] });
+      queryClient.invalidateQueries({ queryKey: ['admin', 'documents'] });
+    },
+  });
+}
+
+export function usePreprocess(docId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<PreprocessResponse, Error, boolean | void>({
+    mutationFn: (force) =>
+      adminFetch<PreprocessResponse>(
+        `/admin/documents/${docId}/preprocess${force ? '?force=true' : ''}`,
+        { method: 'POST' }
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin', 'documents'] });
+      queryClient.invalidateQueries({ queryKey: ['admin', 'document-detail', docId] });
+      queryClient.invalidateQueries({ queryKey: ['admin', 'document-chunks', docId] });
+    },
+  });
+}
+
+export function useChunkDocument(docId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<import('../types').ChunkDocumentResponse, Error, void>({
+    mutationFn: () =>
+      adminFetch<import('../types').ChunkDocumentResponse>(
+        `/admin/documents/${docId}/chunk`,
+        { method: 'POST' }
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin', 'documents'] });
+      queryClient.invalidateQueries({ queryKey: ['admin', 'document-detail', docId] });
+      queryClient.invalidateQueries({ queryKey: ['admin', 'document-chunks', docId] });
+    },
+  });
+}
+

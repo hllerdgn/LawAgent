@@ -1,7 +1,10 @@
 """
-src/pipeline/documents/doc_store.py - SQLite tabanli sirket belgesi kayit modulu
+src/admin/doc_store.py — SQLite tabanlı şirket belgesi ve chunk kayıt modülü
+=============================================================================
+Belgeleri (documents) ve chunk'ları (document_chunks) SQLite jobs.db tablosunda saklar.
 """
 
+import json
 import sqlite3
 import threading
 import uuid
@@ -10,9 +13,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, List, Tuple
 
-_DB_PATH = Path(__file__).resolve().parent.parent.parent.parent / "jobs.db"
+from src.config.settings import DATA_DIR
+
+DB_PATH = DATA_DIR / "documents.db"
+_DB_PATH = DB_PATH
 _lock = threading.Lock()
 _conn: Optional[sqlite3.Connection] = None
+
 
 
 @dataclass
@@ -20,11 +27,14 @@ class DocumentRecord:
     id: str
     filename: str
     file_type: str  # pdf | docx | txt
-    status: str     # processing | indexed | failed
+    status: str     # uploaded | preprocessing | preprocessed | chunking | indexed | failed
     chunk_count: int = 0
     document_id: str = ""
     file_path: Optional[str] = None
     error: Optional[str] = None
+    dropped_line_count: int = 0
+    raw_text: Optional[str] = None
+    footnotes: Optional[str] = None
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     updated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
@@ -97,8 +107,16 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     existing_doc_cols = {
         row[1] for row in conn.execute("PRAGMA table_info(documents)").fetchall()
     }
+    if "raw_text" not in existing_doc_cols:
+        conn.execute("ALTER TABLE documents ADD COLUMN raw_text TEXT")
     if "full_text" not in existing_doc_cols:
         conn.execute("ALTER TABLE documents ADD COLUMN full_text TEXT")
+    if "preprocessed_text" not in existing_doc_cols:
+        conn.execute("ALTER TABLE documents ADD COLUMN preprocessed_text TEXT")
+    if "dropped_line_count" not in existing_doc_cols:
+        conn.execute("ALTER TABLE documents ADD COLUMN dropped_line_count INTEGER NOT NULL DEFAULT 0")
+    if "footnotes" not in existing_doc_cols:
+        conn.execute("ALTER TABLE documents ADD COLUMN footnotes TEXT")
 
     # document_chunks tablosuna yeni kolonlar
     existing_chunk_cols = {
@@ -118,6 +136,7 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
 
 
 def _row_to_record(row: sqlite3.Row) -> DocumentRecord:
+    keys = row.keys() if hasattr(row, 'keys') else []
     return DocumentRecord(
         id=row["id"],
         filename=row["filename"],
@@ -127,6 +146,9 @@ def _row_to_record(row: sqlite3.Row) -> DocumentRecord:
         document_id=row["document_id"],
         file_path=row["file_path"],
         error=row["error"],
+        dropped_line_count=row["dropped_line_count"] if "dropped_line_count" in keys else 0,
+        raw_text=row["raw_text"] if "raw_text" in keys else None,
+        footnotes=row["footnotes"] if "footnotes" in keys else None,
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
@@ -185,7 +207,7 @@ def get_document_by_document_id(document_id: str) -> Optional[DocumentRecord]:
 
 
 def update_document(doc_id: str, **fields) -> None:
-    allowed = {"status", "chunk_count", "file_path", "error"}
+    allowed = {"status", "chunk_count", "file_path", "error", "dropped_line_count"}
     updates = {k: v for k, v in fields.items() if k in allowed}
     if not updates:
         return
@@ -209,8 +231,32 @@ def delete_document(doc_id: str) -> bool:
 
 # ── Full Text CRUD ────────────────────────────────────────────────────────────
 
+def save_raw_text(doc_id: str, text: str) -> None:
+    """Parser ciktisini (orijinal ham metin) documents tablosuna yazar."""
+    with _lock:
+        conn = _get_conn()
+        conn.execute(
+            "UPDATE documents SET raw_text = ?, updated_at = ? WHERE id = ?",
+            (text, _now(), doc_id),
+        )
+        conn.commit()
+
+
+def get_raw_text(doc_id: str) -> Optional[str]:
+    """Belgenin orijinal ham metnini dondurur. Yoksa full_text'e fall-back eder."""
+    with _lock:
+        conn = _get_conn()
+        row = conn.execute("SELECT raw_text, full_text FROM documents WHERE id = ?", (doc_id,)).fetchone()
+    if not row:
+        return None
+    keys = row.keys() if hasattr(row, 'keys') else []
+    if "raw_text" in keys and row["raw_text"]:
+        return row["raw_text"]
+    return row["full_text"] if "full_text" in keys else None
+
+
 def save_full_text(doc_id: str, text: str) -> None:
-    """Parser ciktisini (ham belge metni) documents tablosuna yazar."""
+    """Parser ciktisini (veya aktif chunklama metnini) documents tablosuna yazar."""
     with _lock:
         conn = _get_conn()
         conn.execute(
@@ -221,11 +267,53 @@ def save_full_text(doc_id: str, text: str) -> None:
 
 
 def get_full_text(doc_id: str) -> Optional[str]:
-    """Belgenin ham metnini dondurur. Eski belgeler icin None."""
+    """Belgenin aktif metnini dondurur. Eski belgeler icin None."""
     with _lock:
         conn = _get_conn()
         row = conn.execute("SELECT full_text FROM documents WHERE id = ?", (doc_id,)).fetchone()
     return row["full_text"] if row else None
+
+
+def save_preprocessed_text(
+    doc_id: str,
+    text: str,
+    dropped_line_count: int = 0,
+    footnotes: Optional[List[str]] = None,
+) -> None:
+    """Preprocessing sonrasi temiz metni, dipnotlari ve istatistigi documents tablosuna yazar."""
+    footnotes_json = json.dumps(footnotes, ensure_ascii=False) if footnotes is not None else None
+    with _lock:
+        conn = _get_conn()
+        conn.execute(
+            """UPDATE documents 
+               SET preprocessed_text = ?, dropped_line_count = ?, footnotes = ?, updated_at = ? 
+               WHERE id = ?""",
+            (text, dropped_line_count, footnotes_json, _now(), doc_id),
+        )
+        conn.commit()
+
+
+def get_footnotes(doc_id: str) -> List[str]:
+    """Belgenin cikarilmis dipnotlarini liste olarak dondurur."""
+    with _lock:
+        conn = _get_conn()
+        row = conn.execute("SELECT footnotes FROM documents WHERE id = ?", (doc_id,)).fetchone()
+    if not row or not row["footnotes"]:
+        return []
+    try:
+        data = json.loads(row["footnotes"])
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def get_preprocessed_text(doc_id: str) -> Optional[str]:
+    """Preprocessing sonrasi temiz metni dondurur. Henuz islenmemisse None."""
+    with _lock:
+        conn = _get_conn()
+        row = conn.execute("SELECT preprocessed_text FROM documents WHERE id = ?", (doc_id,)).fetchone()
+    return row["preprocessed_text"] if row else None
+
 
 
 # ── Chunk CRUD ────────────────────────────────────────────────────────────────
@@ -385,27 +473,21 @@ def delete_chunk_by_index(doc_id: str, chunk_index: int) -> Optional[str]:
 
 def shift_chunk_indices(doc_id: str, from_index: int, delta: int) -> None:
     """
-    from_index'ten buyuk veya esit chunk_index degerlerini 'delta' kadar kaydirir.
-    delta > 0: split sonrasi (+1), delta < 0: merge sonrasi (-1).
+    from_index'ten büyük veya eşit chunk_index değerlerini 'delta' kadar kaydırır.
+    delta > 0: split sonrası (+1), delta < 0: merge sonrası (-1).
+
+    NOT: document_chunks tablosunda (doc_id, chunk_index) üzerinde UNIQUE
+    kısıtı yoktur; SQLite single-statement UPDATE atomik çalışır ve çakışma
+    oluşturmaz. İki kol için aynı SQL çalıştıran if/else kaldırıldı.
     """
     with _lock:
         conn = _get_conn()
-        if delta > 0:
-            # Buyukten kucuge guncelle (cakismayi onle)
-            conn.execute(
-                """UPDATE document_chunks
-                   SET chunk_index = chunk_index + ?
-                   WHERE doc_id = ? AND chunk_index >= ?""",
-                (delta, doc_id, from_index),
-            )
-        else:
-            # Kucukten buyuge guncelle
-            conn.execute(
-                """UPDATE document_chunks
-                   SET chunk_index = chunk_index + ?
-                   WHERE doc_id = ? AND chunk_index >= ?""",
-                (delta, doc_id, from_index),
-            )
+        conn.execute(
+            """UPDATE document_chunks
+               SET chunk_index = chunk_index + ?
+               WHERE doc_id = ? AND chunk_index >= ?""",
+            (delta, doc_id, from_index),
+        )
         conn.commit()
 
 

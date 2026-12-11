@@ -80,6 +80,9 @@ def app(mock_generator, mock_retriever):
         "qdrant_client.http": MagicMock(__path__=[]),
         "qdrant_client.http.models": MagicMock(),
         "groq": MagicMock(),
+        "sentry_sdk": MagicMock(),
+        "sentry_sdk.integrations": MagicMock(),
+        "sentry_sdk.integrations.fastapi": MagicMock(),
     }):
         from api.app import create_application, get_generator, get_retriever
 

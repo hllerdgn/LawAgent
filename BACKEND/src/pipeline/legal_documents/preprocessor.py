@@ -16,6 +16,11 @@ from html import unescape
 from typing import Optional
 
 from core.logging import log
+from src.pipeline.shared.pdf_text_utils import (
+    merge_wrapped_lines,
+    dedup_consecutive_lines as _dedup_consecutive_lines_shared,
+    normalize_whitespace as _normalize_whitespace_shared,
+)
 
 
 # ── Dipnot Kalıpları ─────────────────────────────────────────────────────────
@@ -65,9 +70,7 @@ def _strip_html(text: str) -> str:
 
 def _normalize_whitespace(text: str) -> str:
     """Fazla boşluk, tab ve yeni satırları normalize eder."""
-    text = re.sub(r"[ \t]+", " ", text)    # yatay boşluklar → tek boşluk
-    text = re.sub(r"\n{3,}", "\n\n", text) # 3+ newline → 2 newline
-    return text.strip()
+    return _normalize_whitespace_shared(text)
 
 
 def _normalize_madde_no(no: str) -> str:
@@ -126,54 +129,25 @@ def _deduplicate_lines(text: str, madde_no: str = "") -> tuple[str, int, list[st
     Art arda gelen iki satır birebir aynıysa VE aralarında başka metin yoksa,
     ikincisini siler. Sayaçla ve logla takip edilir.
     """
-    lines = text.split("\n")
-    deduped = []
-    removed_count = 0
-    removed_lines = []
-
-    for line in lines:
-        s = line.strip()
-        if not s:
-            deduped.append(line)
-            continue
-        if deduped and deduped[-1].strip() == s:
-            removed_count += 1
-            removed_lines.append(s)
-            log.warning(f"[Cleaner] Tekrar satır temizlendi (madde {madde_no}): {s[:80]}")
-            continue
-        deduped.append(line)
-
-    return "\n".join(deduped).strip(), removed_count, removed_lines
+    clean, removed_count = _dedup_consecutive_lines_shared(text)
+    # Removed line texts for logging (best-effort, kept for API compat)
+    removed_lines: list[str] = []
+    if removed_count > 0:
+        orig_lines = text.split("\n")
+        clean_set = set(clean.split("\n"))
+        for line in orig_lines:
+            s = line.strip()
+            if s and s not in clean_set:
+                removed_lines.append(s)
+                log.warning(f"[Cleaner] Tekrar satır temizlendi (madde {madde_no}): {s[:80]}")
+    return clean, removed_count, removed_lines
 
 
 def _merge_wrapped_lines(text: str) -> str:
     """
-    Satır birleştirme kuralı:
-    Bir satır nokta/iki nokta/ünlem/soru işareti/noktalı virgül gibi cümle sonu
-    noktalamasıyla BİTMİYORSA ([^.!?:;]$) VE bir sonraki satır küçük harfle
-    (^[a-zçğıöşü]) başlıyorsa iki satırı boşlukla birleştirir.
+    Satır birleştirme kuralı (shared.pdf_text_utils.merge_wrapped_lines'a yönlendirir).
     """
-    lines = [l.strip() for l in text.split("\n")]
-    merged = []
-
-    for line in lines:
-        if not line:
-            if merged and merged[-1] != "":
-                merged.append("")
-            continue
-
-        if not merged or merged[-1] == "":
-            merged.append(line)
-            continue
-
-        prev = merged[-1]
-        # Regex kuralı: prev [^.!?:;]$ VE curr ^[a-zçğıöşü]
-        if re.search(r"[^.!?:;]$", prev) and re.match(r"^[a-zçğıöşü]", line):
-            merged[-1] = f"{prev} {line}"
-        else:
-            merged.append(line)
-
-    return "\n".join(merged).strip()
+    return merge_wrapped_lines(text)
 
 
 def _clean_article(article: dict) -> dict:

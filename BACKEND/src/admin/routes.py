@@ -8,15 +8,19 @@ Endpoint'ler:
   POST /admin/scrape/{job_id}/preprocess  → preprocessing çalıştır
 """
 
+import os
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from fastapi.responses import RedirectResponse, JSONResponse
 from fastapi.concurrency import run_in_threadpool
 
 from core.logging import log
+from src.config.settings import settings
 from src.admin import job_store
-from src.admin.auth import verify_admin_key
+from src.admin.auth import verify_admin_session
+from src.admin.google_auth import oauth, create_session_token
 from src.admin.schemas import (
     JobStatusResponse,
     PreprocessResponse,
@@ -24,11 +28,93 @@ from src.admin.schemas import (
     ScrapeResponse,
 )
 from src.admin.job_store import JobStatus
-from src.pipeline import storage
-from src.pipeline.scraping.law_scraper import scrape_law, build_pdf_url
-from src.pipeline.preprocessing.cleaner import clean_raw
+from src.pipeline.legal_documents import storage
+from src.pipeline.legal_documents.scraper import scrape_law, build_pdf_url
+from src.pipeline.legal_documents.preprocessor import clean_raw
 
 router = APIRouter()
+
+
+# ── Google OAuth & Session Endpoints ──────────────────────────────────────────
+
+@router.get("/auth/google/login", summary="Google OAuth Giriş Yönlendirmesi")
+async def google_login(request: Request):
+    """Google OAuth consent ekranına yönlendirir."""
+    if not os.getenv("GOOGLE_CLIENT_ID") or not os.getenv("GOOGLE_CLIENT_SECRET"):
+        raise HTTPException(
+            status_code=500,
+            detail="Google OAuth yapılandırılmamış (.env içinde GOOGLE_CLIENT_ID ve GOOGLE_CLIENT_SECRET eksik)."
+        )
+    redirect_uri = settings.GOOGLE_REDIRECT_URI or str(request.url_for("google_callback"))
+    return await oauth.google.authorize_redirect(request, redirect_uri)
+
+
+@router.get("/auth/google/callback", name="google_callback", summary="Google OAuth Callback")
+async def google_callback(request: Request):
+    """Google OAuth callback'ini işler, e-postayı doğrular ve session cookie oluşturur."""
+    if not os.getenv("GOOGLE_CLIENT_ID") or not os.getenv("GOOGLE_CLIENT_SECRET"):
+        raise HTTPException(status_code=500, detail="Google OAuth yapılandırılmamış.")
+
+    try:
+        token = await oauth.google.authorize_access_token(request)
+    except Exception as e:
+        log.error(f"[Auth] Google OAuth token alma hatası: {e}")
+        raise HTTPException(status_code=400, detail=f"Google doğrulama hatası: {e}")
+
+    user_info = token.get("userinfo")
+    if not user_info:
+        try:
+            user_info = await oauth.google.userinfo(token=token)
+        except Exception:
+            pass
+
+    # KRİTİK: email_verified kontrolü — sadece email eşleşmesi yetmez
+    if not user_info or not user_info.get("email_verified"):
+        raise HTTPException(status_code=401, detail="E-posta doğrulanamadı")
+
+    user_email = user_info.get("email", "").strip().lower()
+    admin_email = settings.ADMIN_EMAIL.strip().lower()
+
+    if not admin_email or user_email != admin_email:
+        log.warning(f"[Auth] Yetkisiz giriş denemesi: {user_email}")
+        raise HTTPException(status_code=403, detail="Bu hesaba erişim yetkiniz yok")
+
+    session_token = create_session_token(user_info["email"])
+    dashboard_url = f"{settings.FRONTEND_URL}/admin/dashboard" if settings.FRONTEND_URL else "/admin/dashboard"
+    response = RedirectResponse(url=dashboard_url)
+    cookie_secure = settings.COOKIE_SECURE if settings.COOKIE_SECURE is not None else (settings.ENV == "production")
+
+    response.set_cookie(
+        "admin_session",
+        session_token,
+        httponly=True,
+        secure=cookie_secure,
+        samesite="lax",
+        max_age=12 * 3600,
+        path="/",
+    )
+    return response
+
+
+@router.post("/auth/logout", summary="Admin Çıkış")
+async def logout():
+    """admin_session cookie'sini silerek oturumu kapatır."""
+    response = JSONResponse({"ok": True})
+    cookie_secure = settings.COOKIE_SECURE if settings.COOKIE_SECURE is not None else (settings.ENV == "production")
+    response.delete_cookie(
+        "admin_session",
+        httponly=True,
+        secure=cookie_secure,
+        samesite="lax",
+        path="/",
+    )
+    return response
+
+
+@router.get("/auth/me", summary="Aktif Admin Oturum Bilgisi")
+async def get_current_admin(email: str = Depends(verify_admin_session)):
+    """Oturum açmış admin e-posta adresini döndürür."""
+    return {"authenticated": True, "email": email}
 
 
 # ── Background Task Wrapper ───────────────────────────────────────────────────
@@ -97,7 +183,7 @@ async def _scrape_and_save(job_id: str, law_id: str, law_name: str, url: str) ->
 async def start_scrape(
     req: ScrapeRequest,
     background_tasks: BackgroundTasks,
-    _: None = Depends(verify_admin_key),
+    _: str = Depends(verify_admin_session),
 ) -> ScrapeResponse:
     """
     Belirtilen kanun için scraping başlatır (background task).
@@ -127,7 +213,7 @@ async def start_scrape(
 )
 async def list_scrape_jobs(
     limit: int = Query(default=50, ge=1, le=200),
-    _: None = Depends(verify_admin_key),
+    _: str = Depends(verify_admin_session),
 ) -> list[JobStatusResponse]:
     """Son N scraping job'ını döndürür (varsayılan: 50)."""
     jobs = job_store.list_jobs(limit=limit)
@@ -159,7 +245,7 @@ async def get_scrape_job(
         default=False,
         description="True ise raw ve clean JSON verisi yanıta eklenir",
     ),
-    _: None = Depends(verify_admin_key),
+    _: str = Depends(verify_admin_session),
 ) -> JobStatusResponse:
     """
     Job durumunu döndürür.
@@ -207,7 +293,7 @@ async def get_scrape_job(
 )
 async def preprocess_job(
     job_id: str,
-    _: None = Depends(verify_admin_key),
+    _: str = Depends(verify_admin_session),
 ) -> PreprocessResponse:
     """
     Scraping'i tamamlanmış bir job'ın ham verisini temizler.
@@ -265,7 +351,7 @@ async def preprocess_job(
 )
 async def delete_scrape_job(
     job_id: str,
-    _: None = Depends(verify_admin_key),
+    _: str = Depends(verify_admin_session),
 ) -> dict[str, Any]:
     """
     Belirtilen job'ı ve varsa ilişkili raw/clean dosyalarını siler.
@@ -308,7 +394,7 @@ async def delete_scrape_job(
 )
 async def cancel_scrape_job(
     job_id: str,
-    _: None = Depends(verify_admin_key),
+    _: str = Depends(verify_admin_session),
 ) -> JobStatusResponse:
     """
     Çalışan veya bekleyen ('pending'|'running') scraping job'ını iptal eder.
@@ -349,7 +435,7 @@ async def cancel_scrape_job(
 async def retry_scrape_job(
     job_id: str,
     background_tasks: BackgroundTasks,
-    _: None = Depends(verify_admin_key),
+    _: str = Depends(verify_admin_session),
 ) -> ScrapeResponse:
     """
     Sadece 'failed' veya 'canceled' olan job'lar için YENİ bir job_id ile yeni kayıt oluşturur.

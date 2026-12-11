@@ -17,6 +17,8 @@ interface AdminStats {
   recent_queries: RecentQuery[];
 }
 
+import { adminFetch } from '../../../admin/api/adminClient';
+
 export function AdminDashboard() {
   const [statsData, setStatsData] = useState<AdminStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -38,10 +40,7 @@ export function AdminDashboard() {
     const localQueries = getLocalQueries();
 
     try {
-      const baseUrl = import.meta.env.VITE_API_URL || 'https://hllerdgn-lawagent-backend.hf.space';
-      const res = await fetch(`${baseUrl}/admin/stats`);
-      if (!res.ok) throw new Error('Sunucu hatası');
-      const data: AdminStats = await res.json();
+      const data = await adminFetch<AdminStats>('/admin/stats');
 
       // Backend verisi ile lokal canlı soruları birleştir (tekrarları temizle)
       const combinedQueries = [...localQueries, ...(data.recent_queries || [])];
@@ -297,16 +296,16 @@ export function AdminDashboard() {
             statsData.recent_queries.map((query, index) => (
               <div 
                 key={index} 
-                className="p-6 transition-colors"
+                className="p-4 sm:p-6 transition-colors"
                 style={{ backgroundColor: 'transparent' }}
               >
-                <div className="flex items-start justify-between gap-4 mb-2">
-                  <div>
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4 mb-2">
+                  <div className="min-w-0 flex-1">
                     <span className="admin-eyebrow text-[10px]">{query.name}</span>
-                    <p className="font-semibold text-sm mt-0.5" style={{ color: 'var(--color-ink)' }}>{query.subject}</p>
+                    <p className="font-semibold text-sm mt-0.5 break-words" style={{ color: 'var(--color-ink)' }}>{query.subject}</p>
                   </div>
                   <span 
-                    className="admin-badge text-[10px] whitespace-nowrap"
+                    className="admin-badge text-[10px] whitespace-nowrap self-start sm:self-auto"
                     style={{
                       backgroundColor: 'var(--color-paper)',
                       color: 'var(--color-muted)',
@@ -317,9 +316,9 @@ export function AdminDashboard() {
                   </span>
                 </div>
                 <div 
-                  className="mt-3 admin-card-inner p-4"
+                  className="mt-3 admin-card-inner p-3.5 sm:p-4"
                 >
-                  <p className="text-xs leading-relaxed" style={{ color: 'var(--color-ink-2)' }}>
+                  <p className="text-xs leading-relaxed break-words" style={{ color: 'var(--color-ink-2)' }}>
                     <strong className="font-semibold" style={{ color: 'var(--color-accent)' }}>AI Yanıtı: </strong>
                     {query.answer}
                   </p>
@@ -334,7 +333,7 @@ export function AdminDashboard() {
         </div>
 
         <div 
-          className="p-5 border-t flex justify-between items-center text-xs"
+          className="p-4 sm:p-5 border-t flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 text-xs"
           style={{ 
             borderColor: 'var(--color-rule)', 
             backgroundColor: 'var(--color-paper)',

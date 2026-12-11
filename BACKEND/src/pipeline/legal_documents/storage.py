@@ -9,10 +9,10 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-# Proje kök dizinlerine göre sabit klasör yolları
-_BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
-RAW_DIR = _BACKEND_DIR / "src" / "pipeline" / "scraping" / "raw_corpus"
-CLEAN_DIR = _BACKEND_DIR / "src" / "pipeline" / "preprocessing" / "clean_corpus"
+# Proje dizinlerine göre klasör yolları
+_DIR = Path(__file__).resolve().parent
+RAW_DIR = _DIR / "raw_corpus"
+CLEAN_DIR = _DIR / "clean_corpus"
 
 
 def versioned_name(law_id: str, suffix: str) -> str:

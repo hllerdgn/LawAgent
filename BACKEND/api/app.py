@@ -14,16 +14,20 @@ from sentry_sdk.integrations.fastapi import FastApiIntegration
 from fastapi import FastAPI, Request, UploadFile, File, Depends, HTTPException, Security
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+
 from fastapi.security import APIKeyHeader
 
-from config.settings import settings
+from src.config.settings import settings
 from core.logging import log
 from api.schemas import AskRequest, AskResponse
-from src.generator import LegalGenerator, get_retriever
-from src.admin.auth import verify_admin_key, check_admin_key_at_startup
+from src.generator import LegalGenerator, get_retriever, get_generator
+from src.admin.auth import verify_admin_session, check_admin_auth_at_startup
 from src.admin.routes import router as admin_router
 from src.admin.document_routes import router as document_router
+from src.admin.content_routes import router as content_router, public_router as content_public_router
+from src.admin.rag_routes import router as rag_router
+from starlette.middleware.sessions import SessionMiddleware
 
 
 # ── Sentry Monitoring ─────────────────────────────────────────────────────────
@@ -38,26 +42,26 @@ if settings.SENTRY_DSN:
 
 
 # ── Dependency Injection ──────────────────────────────────────────────────────
-
-@lru_cache()
-def get_generator() -> LegalGenerator:
-    """LegalGenerator singleton — testlerde override edilebilir."""
-    return LegalGenerator(k=settings.DEFAULT_ASK_K)
+# get_generator is imported from src.generator as singleton (overridable in tests)
 
 
 # ── Lifecycle ─────────────────────────────────────────────────────────────────
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    check_admin_key_at_startup()   # Production'da key yoksa burada RuntimeError
+    check_admin_auth_at_startup()   # Production'da OAuth/Admin eksikse fail-fast
     get_retriever()
     get_generator()
+    # Çalışma alanları ilk çalıştırmada varsayılan değerlerle doldur
+    from src.admin.content_store import seed_default_practice_areas
+    seed_default_practice_areas()
     log.info("[Startup] LawAgent AI API başlatıldı (v6.0).")
     yield
     from src.generator import _retriever_instance
     if _retriever_instance and hasattr(_retriever_instance, "qdrant"):
         _retriever_instance.qdrant.close()
     log.info("[Shutdown] LawAgent AI API kapatıldı.")
+
 
 
 # ── Application Factory ───────────────────────────────────────────────────────
@@ -71,11 +75,35 @@ def create_application() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # ── CORS ─────────────────────────────────────────────────────────────────
+    # ── Session Middleware (OAuth akışı state/nonce için) ─────────────────────
+    cookie_secure = settings.COOKIE_SECURE if settings.COOKIE_SECURE is not None else (settings.ENV == "production")
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=settings.SESSION_SECRET or "lawagent-dev-secret-session-key-32chars",
+        same_site="lax",
+        https_only=cookie_secure,
+    )
+
+    # ── CORS (Cookie / Credentials ile uyumlu) ───────────────────────────────
+    cors_origins = [o for o in settings.ALLOWED_ORIGINS if o != "*"]
+    default_dev_origins = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:7860",
+        "http://127.0.0.1:7860",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ]
+    for d in default_dev_origins:
+        if d not in cors_origins:
+            cors_origins.append(d)
+    if settings.FRONTEND_URL and settings.FRONTEND_URL not in cors_origins:
+        cors_origins.append(settings.FRONTEND_URL)
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.ALLOWED_ORIGINS,
-        allow_credentials=False,
+        allow_origins=cors_origins,
+        allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -83,20 +111,31 @@ def create_application() -> FastAPI:
     # ── Admin Router ─────────────────────────────────────────────────────────
     app.include_router(admin_router, prefix="/admin", tags=["Admin"])
     app.include_router(document_router, prefix="/admin", tags=["Documents"])
+    app.include_router(content_router, prefix="/admin", tags=["Content"])
+    app.include_router(rag_router, prefix="/admin", tags=["RAG Config"])
+    app.include_router(content_public_router, tags=["Public"])
     # ── Global Exception Handler ──────────────────────────────────────────────
     @app.exception_handler(Exception)
     async def global_exception_handler(request: Request, exc: Exception):
         log.exception(f"[GlobalHandler] Beklenmeyen hata: {exc}")
+        headers = {}
+        origin = request.headers.get("origin")
+        if origin:
+            headers["Access-Control-Allow-Origin"] = origin
+            headers["Access-Control-Allow-Credentials"] = "true"
         return JSONResponse(
             status_code=500,
-            content={"detail": "Sunucu hatası. Lütfen tekrar deneyin."},
+            content={"detail": f"Sunucu hatası: {exc}" if settings.ENV != "production" else "Sunucu hatası. Lütfen tekrar deneyin."},
+            headers=headers,
         )
 
     # ── RAG / Soru-Cevap ──────────────────────────────────────────────────────
     @app.post("/ask", response_model=AskResponse, tags=["RAG"])
     async def ask(req: AskRequest, gen: LegalGenerator = Depends(get_generator)):
         """Kullanıcının hukuki sorusunu yanıtlar."""
-        result = await run_in_threadpool(gen.generate, req.query, req.session_id, req.k)
+        result = await run_in_threadpool(
+            gen.generate, req.query, req.session_id, req.k, req.client_id or "lawagent-demo"
+        )
 
         error = result.get("error")
         if error == "rate_limit":
@@ -108,18 +147,50 @@ def create_application() -> FastAPI:
 
         return result
 
+    # ── RAG / Streaming Soru-Cevap (SSE) ────────────────────────────────────────────
+    @app.post("/ask/stream", tags=["RAG"])
+    async def ask_stream(req: AskRequest, gen: LegalGenerator = Depends(get_generator)):
+        """Token token SSE akışı.
+        Her token: 'data: <token>\n\n'
+        Bitiş:      'data: [DONE]:<json>\n\n'  (sources + intent + meta)
+        Hata:       'data: [ERROR]:<mesaj>\n\n'
+        """
+        import asyncio
+
+        async def event_generator():
+            loop = asyncio.get_event_loop()
+            sync_gen = gen.generate_stream(
+                req.query, req.session_id, req.k, req.client_id or "lawagent-demo"
+            )
+            sentinel = object()
+            while True:
+                chunk = await loop.run_in_executor(None, next, sync_gen, sentinel)
+                if chunk is sentinel:
+                    break
+                yield chunk
+
+        return StreamingResponse(
+            event_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+                "Connection": "keep-alive",
+            },
+        )
+
     # ── Admin İstatistikleri ──────────────────────────────────────────────────
     @app.get("/admin/stats", tags=["Admin"])
     async def get_admin_stats(
-        _: None = Depends(verify_admin_key),
+        _: str = Depends(verify_admin_session),
         gen: LegalGenerator = Depends(get_generator),
     ):
         """Sistem kullanım istatistiklerini döndürür. [Admin]"""
         retriever = get_retriever()
 
-        site_docs_count = 0
+        company_docs_count = 0
         try:
-            site_docs_count = retriever.qdrant.count(settings.SITE_COLLECTION_NAME).count
+            company_docs_count = retriever.qdrant.count(settings.COMPANY_COLLECTION_NAME).count
         except Exception:
             pass
 
@@ -158,11 +229,50 @@ def create_application() -> FastAPI:
         recent_queries.sort(key=lambda x: x["raw_date"], reverse=True)
 
         return {
-            "site_docs": site_docs_count,
+            "company_docs": company_docs_count,
             "law_docs": law_docs_count,
             "total_questions": total_questions,
             "recent_queries": recent_queries[:10],
         }
+
+    # ── Embedding / Qdrant Koleksiyon İstatistikleri ──────────────────────────
+    @app.get("/admin/embedding/status", tags=["Admin"])
+    async def get_embedding_status(_: str = Depends(verify_admin_session)):
+        """
+        Qdrant koleksiyonlarının vektör sayısı ve model bilgisini döndürür.
+        Admin panelindeki Embedding Yönetimi sayfası bu endpoint'i kullanır.
+        """
+        retriever = get_retriever()
+        result = {
+            "model_name": "newmindai/Mursit-Base-TR-Retrieval",
+            "model_type": "ModernBERT-base",
+            "vector_dimension": 768,
+            "distance_metric": "cosine",
+            "max_sequence_length": 1024,
+            "collections": {},
+        }
+        collection_map = {
+            "law_corpus": settings.COLLECTION_NAME,
+            "company_corpus": settings.COMPANY_COLLECTION_NAME,
+        }
+        for label, cname in collection_map.items():
+            try:
+                info = retriever.qdrant.get_collection(cname)
+                count = retriever.qdrant.count(cname).count
+                result["collections"][label] = {
+                    "name": cname,
+                    "vector_count": count,
+                    "status": "ready",
+                    "vector_size": info.config.params.vectors.size if hasattr(info.config.params.vectors, "size") else 768,
+                }
+            except Exception as e:
+                result["collections"][label] = {
+                    "name": cname,
+                    "vector_count": 0,
+                    "status": "unavailable",
+                    "error": str(e)[:120],
+                }
+        return result
 
     # ── Oturum Hafızası ───────────────────────────────────────────────────────
     @app.get("/memory/{session_id}", tags=["Memory"])

@@ -1,21 +1,71 @@
 """
-src/pipeline/documents/parser.py — Sirket Belgesi Parser & Chunker
+src/admin/parser.py — Şirket Belgesi Parser & Anlamsal Chunker
+================================================================
+parse_document(file_path, file_type) -> str
+chunk_generic(text, max_tokens, overlap_tokens) -> List[Tuple[str, int, int]]
+build_embedding_input(chunk_text, prev_text, next_text, context_chars) -> str
+
+Chunking Stratejisi (v3 — Anlamsallık):
+  1. Paragraf ayraç: \\n\\n
+  2. Cümleler: noktalama + Büyük Harf / \\n\\n sınırı kuralı
+     Kısaltma istisna listesi (AV., SN., VB., TL., MD., VD., DR., PROF., NO., M., NO):
+     bunlar cümle sonu SAYILMAZ
+  3. Cümleleri max_tokens sınırında ardışık grupla — bir cümle asla ikiye bölünmez
+  4. start_char / end_char doğrudan cümle sınırından türetilir
+
+build_embedding_input:
+  Qdrant'a yazılan embedding bu genişletilmiş metinden üretilir, ancak
+  SQLite'taki chunk_text HALA orijinal, temiz, örtüşmeyen sınırlarla kalır.
 """
 
 import re
 import logging
 from pathlib import Path
-from typing import Literal
+from typing import Literal, List, Tuple, Optional
 
 log = logging.getLogger("LawAgent.DocumentParser")
 
 FileType = Literal["pdf", "docx", "txt"]
 
-_WORDS_PER_TOKEN = 0.75
-_TARGET_TOKENS = 500
-_TARGET_WORDS = int(_TARGET_TOKENS / _WORDS_PER_TOKEN)
-_OVERLAP_WORDS = int(_TARGET_WORDS * 0.10)
+# Mürşit-Base-TR BERT tabanlıdır (max_seq_length = 512).
+# Türkçede eklemeli yapı sebebiyle 1 kelime ~ 1.5 - 2 token üretir.
+# Context penceresi (100+100 char) ile birlikte 512 token sınırını aşmamak için:
+# Hedef: ~200-220 kelime (yaklaşık 300-350 token).
+_WORDS_PER_TOKEN = 1.35
+_TARGET_TOKENS   = 300
+_TARGET_WORDS    = int(_TARGET_TOKENS / _WORDS_PER_TOKEN)  # ~222 kelime
 
+# ── Kısaltma istisnaları ───────────────────────────────────────────────────────
+# Noktadan hemen önceki son token'ın kısaltma olup olmadığını kontrol eden kalıp.
+# Sona sabitlenmiştir (\.$), böylece önceki kelimelerdeki kısaltmalar ("Av. Ali geldi.")
+# sonraki gerçek cümle sonunu ("geldi.") maskelemez.
+_ABBREV_END_PATTERN = re.compile(
+    r"""
+    \b
+    (?:
+        Av|Sn|Bn|Bay|Bayan|
+        vb|vs|vd|
+        Dr|Prof|Doç|Doc|Yrd|
+        md|Md|m|M|
+        no|No|nr|Nr|
+        TL|USD|EUR|
+        lt|kg|km|cm|mm|
+        Ort|Art|Para|Fık|Fik|
+        mad|bend|bkz
+    )
+    \.$
+    """,
+    re.VERBOSE | re.IGNORECASE,
+)
+
+# Cumle sonu olarak sayilan niteleme:
+# Noktalama (. ! ?) + ardindan bosluk/satir sonu + Buyuk Harf veya rakam
+_SENTENCE_END_PATTERN = re.compile(
+    r'(?<=[.!?])\s+(?=[A-ZÇĞİÖŞÜ0-9\u201c\u2018"])'
+)
+
+
+# ── Dosya Parserlari ───────────────────────────────────────────────────────────
 
 def parse_document(file_path, file_type: str) -> str:
     path = Path(file_path)
@@ -59,79 +109,173 @@ def _parse_txt(path: Path) -> str:
         return path.read_text(encoding="latin-1")
 
 
-def chunk_generic(
-    text: str,
-    max_tokens: int = 500,
-    overlap_tokens: int = 50,
-) -> list:
+# ── Cumle Bolme ───────────────────────────────────────────────────────────────
+
+def split_into_sentences(text: str) -> List[Tuple[str, int, int]]:
     """
-    Metni chunk'lara boler.
+    Metni cumlelerine ayirir.
 
-    Donus degeri: List[Tuple[str, int, int]]
-        (chunk_text, start_char, end_char) — end_char dahil degil (slice notasyonu)
+    Kural:
+    - Paragraf sinirlari (\\n\\n+) dogal cumle/blok siniridir
+    - Paragraf icinde: Noktalama (. ! ?) + bosluk/satir sonu + Buyuk Harf = cumle siniri
+    - Kisaltma istisnalari (_ABBREV_END_PATTERN) devreye girdiginde nokta cumle sonu sayilmaz
 
-    Ofset hesabi: re.finditer ile her kelimenin full_text icindeki gercek
-    karakter pozisyonu onceden hesaplanir. Boylece PDF'teki cift bosluk veya
-    satir sonu nedeniyle normalize edilmis chunk_text'in text.find() ile
-    bulunamama sorunu tamamen ortadan kalkar.
+    Donus: List[Tuple[str, int, int]] — [(cumle_text, start_char, end_char), ...]
+
+    NOT: str.find() yerine regex tabanlı paragraf ofset takibi kullanılır;
+    tekrarlı paragraf/cümle metinlerinde kayma olmaz.
     """
-    import re as _re
-
-    max_words = int(max_tokens / _WORDS_PER_TOKEN)
-    overlap_words = int(overlap_tokens / _WORDS_PER_TOKEN)
-
-    # ── Kelime pozisyon tablosu ───────────────────────────────────────────────
-    # Her kelimenin (token) full_text icindeki (start, end) ofsetleri
-    word_spans = [(m.start(), m.end()) for m in _re.finditer(r'\S+', text)]
-    word_list = [text[s:e] for s, e in word_spans]  # Gercek kelimeler
-
-    if not word_list:
+    text = text or ""
+    if not text.strip():
         return []
 
-    # Paragraf ayraclari: iki veya daha fazla bosluk/newline iceren bolumler
-    # Hangi kelime indekslerinin yeni paragraf baslattigi bilgisi
-    para_breaks: set = set()
+    sentences: List[Tuple[str, int, int]] = []
+
+    # Paragraf sınırlarını MUTLAK ofsetlerle bul (re.split yerine re.finditer)
+    para_sep = re.compile(r'\n\n+')
+    para_ranges: List[Tuple[int, int]] = []
     prev_end = 0
-    for wi, (ws, we) in enumerate(word_spans):
-        gap = text[prev_end:ws]
-        if wi > 0 and _re.search(r'\n\s*\n|\n', gap):
-            para_breaks.add(wi)
-        prev_end = we
+    for m in para_sep.finditer(text):
+        para_ranges.append((prev_end, m.start()))
+        prev_end = m.end()
+    para_ranges.append((prev_end, len(text)))
 
-    # ── Chunklama — word_spans uzerinden ─────────────────────────────────────
-    # current_word_indices: aktif chunk'taki kelime indeksleri
-    chunk_word_ranges: list = []  # [(start_wi, end_wi_exclusive), ...]
-    current_indices: list = []
-
-    def _flush(indices):
-        if len(indices) >= 10:
-            chunk_word_ranges.append((indices[0], indices[-1] + 1))
-
-    for wi, word in enumerate(word_list):
-        # Paragraf sinirinda: yeni chunk basla
-        if wi in para_breaks and len(current_indices) + 1 > max_words:
-            _flush(current_indices)
-            current_indices = current_indices[-overlap_words:] if overlap_words else []
-
-        current_indices.append(wi)
-
-        if len(current_indices) >= max_words:
-            _flush(current_indices)
-            current_indices = current_indices[-overlap_words:] if overlap_words else []
-
-    _flush(current_indices)
-
-    # ── Sonuc: (chunk_text, start_char, end_char) ─────────────────────────────
-    result: list = []
-    for start_wi, end_wi in chunk_word_ranges:
-        if end_wi - start_wi < 10:
+    for p_start, p_end in para_ranges:
+        para = text[p_start:p_end]
+        if not para.strip():
             continue
-        start_char = word_spans[start_wi][0]
-        end_char = word_spans[end_wi - 1][1]
-        chunk_text = " ".join(word_list[start_wi:end_wi])
-        result.append((chunk_text, start_char, end_char))
 
-    log.info(f"[DocumentParser] {len(para_breaks) + 1} paragraf -> {len(result)} chunk")
+        # Potansiyel cumle sonu pozisyonlarini bul (para-ici relatif)
+        split_positions: List[int] = []
+        for m in _SENTENCE_END_PATTERN.finditer(para):
+            pos_in_para = m.start()
+            # Noktadan hemen onceki kelime kisaltma ise cumle sonu sayma
+            if _ABBREV_END_PATTERN.search(para[:pos_in_para].rstrip()):
+                continue
+            split_positions.append(pos_in_para + 1)
+
+        prev_in_para = 0
+        for sp in split_positions:
+            seg_raw = para[prev_in_para:sp]
+            seg = seg_raw.strip()
+            if seg:
+                leading = len(seg_raw) - len(seg_raw.lstrip())
+                local_start = prev_in_para + leading
+                sentences.append((seg, p_start + local_start, p_start + local_start + len(seg)))
+            prev_in_para = sp
+
+        seg_raw = para[prev_in_para:]
+        remaining = seg_raw.strip()
+        if remaining:
+            leading = len(seg_raw) - len(seg_raw.lstrip())
+            local_start = prev_in_para + leading
+            sentences.append((remaining, p_start + local_start, p_start + local_start + len(remaining)))
+
+    return sentences
+
+
+
+# ── Anlamsal Chunker ──────────────────────────────────────────────────────────
+
+def chunk_generic(
+    text: str,
+    max_tokens: int = _TARGET_TOKENS,
+    overlap_tokens: int = 0,  # Chunk siniri cumle sinirindan turetilir; overlap=0 (bkz. build_embedding_input)
+) -> List[Tuple[str, int, int]]:
+    """
+    Metni anlamsall-duyarli sekilde chunk'lara boler.
+
+    Algoritma:
+    1. Metni split_into_sentences ile cumlelerine ayir (paragraf ve noktalama duyarli)
+    2. Cumleler max_tokens sinirini asana kadar biriktir
+    3. Bir cumle max_tokens'tan uzunsa: o cumleyi TEK BASINA chunk yap, bolme
+    4. start_char / end_char cumle sinirindan turetilir (ortusme YOK)
+
+    Donus: List[Tuple[str, int, int]]  — (chunk_text, start_char, end_char)
+    """
+    max_words = int(max_tokens / _WORDS_PER_TOKEN)
+    text = text or ""
+
+    if not text.strip():
+        return []
+
+    all_sentences = split_into_sentences(text)
+    if not all_sentences:
+        return [(text.strip(), 0, len(text))]
+
+    # 2. Cumlelerden chunk'lari olustur
+    result: List[Tuple[str, int, int]] = []
+    current_sents: List[Tuple[str, int, int]] = []
+    current_words = 0
+    MIN_MEANINGFUL_WORDS = 5
+
+    def _flush():
+        nonlocal current_sents, current_words
+        if not current_sents:
+            return
+        chunk_start = current_sents[0][1]
+        chunk_end   = current_sents[-1][2]
+        chunk_text  = text[chunk_start:chunk_end]
+
+        # 5 kelimeden kisa chunk'lar: Onceki chunk varsa ona birlestir (veri kaybi ve anlamsiz mini-chunk'lari onle)
+        if len(chunk_text.split()) < MIN_MEANINGFUL_WORDS and result:
+            prev_text, prev_start, _prev_end = result[-1]
+            result[-1] = (text[prev_start:chunk_end], prev_start, chunk_end)
+        elif chunk_text.strip():
+            result.append((chunk_text, chunk_start, chunk_end))
+        else:
+            log.warning(f"[DocumentParser] Boş chunk atlandı: start={chunk_start}, end={chunk_end}")
+
+        current_sents = []
+        current_words = 0
+
+    for sent_text, s, e in all_sentences:
+        sent_words = len(sent_text.split())
+
+        # Tek basina max_words'tan uzun cumle: oncekini flush et, sonra bunu tek chunk yap
+        if sent_words >= max_words:
+            _flush()
+            result.append((sent_text, s, e))
+            continue
+
+        # Mevcut cumleyi eklemek max_words'i asiyorsa: once flush, sonra yeni chunk'a ekle
+        if current_words + sent_words > max_words and current_sents:
+            _flush()
+
+        current_sents.append((sent_text, s, e))
+        current_words += sent_words
+
+    _flush()
+
+    log.info(f"[DocumentParser] {len(all_sentences)} cumle -> {len(result)} chunk")
     return result
 
 
+# ── Baglam Pencereli Embedding Girdisi ────────────────────────────────────────
+
+def build_embedding_input(
+    chunk_text: str,
+    prev_text: Optional[str] = None,
+    next_text: Optional[str] = None,
+    context_chars: int = 100,
+) -> str:
+    """
+    Qdrant'a yazilacak embedding icin chunk_text'e komsu chunk baglamini ekler.
+
+    - Qdrant'a yazilan VEKTOR bu genisletilmis metinden uretilir
+    - SQLite'taki chunk_text (ve UI'da gosterilen) degismez
+    - context_chars: her komsudan alinacak max karakter sayisi
+
+    Donus: embedding modeline gonderilecek zenginlestirilmis metin
+    """
+    prefix = prev_text[-context_chars:] if prev_text else ""
+    suffix = next_text[:context_chars]  if next_text else ""
+
+    parts = []
+    if prefix:
+        parts.append(prefix)
+    parts.append(chunk_text)
+    if suffix:
+        parts.append(suffix)
+
+    return " ".join(parts).strip()

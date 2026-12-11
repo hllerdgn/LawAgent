@@ -8,7 +8,7 @@ import time
 from typing import List, Dict, Optional
 from groq import Groq, APIStatusError, APITimeoutError, RateLimitError
 
-from config.settings import settings
+from src.config.settings import settings
 from core.logging import log
 from core.exceptions import LLMProviderError
 
@@ -33,6 +33,7 @@ class GroqClientProvider:
                 self.candidate_models.append(m)
                 
         self.current_model = self.candidate_models[0] if self.candidate_models else "llama-3.3-70b-versatile"
+        self.last_usage: Optional[Dict] = None
 
     @staticmethod
     def clean_llm_response(text: str) -> str:
@@ -55,7 +56,8 @@ class GroqClientProvider:
     ) -> str:
         """
         Mesaj listesini Groq API'ye gönderir. Model hatası veya kota aşımında
-        yedek modelleri sırayla dener.
+        yedek modelleri sırayla dener. Son çağrının token/gecikme metriklerini
+        self.last_usage içinde saklar ve yapılandırılmış log üretir.
         """
         if not self.client:
             raise LLMProviderError("GROQ_API_KEY bulunamadı, LLM çağrısı yapılamıyor.")
@@ -68,15 +70,34 @@ class GroqClientProvider:
         for model in models_to_try:
             for attempt in range(2):
                 try:
+                    t_start = time.perf_counter()
                     resp = self.client.chat.completions.create(
                         model=model,
                         messages=messages,
                         temperature=temperature,
                         max_tokens=max_tokens,
                     )
+                    latency_ms = int((time.perf_counter() - t_start) * 1000)
                     if model != self.current_model:
                         log.info(f"[GroqClient] Aktif model güncellendi: {model}")
                         self.current_model = model
+
+                    usage = getattr(resp, "usage", None)
+                    prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
+                    completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+                    total_tokens = int(getattr(usage, "total_tokens", 0) or (prompt_tokens + completion_tokens))
+                    self.last_usage = {
+                        "model": model,
+                        "prompt_tokens": prompt_tokens,
+                        "completion_tokens": completion_tokens,
+                        "total_tokens": total_tokens,
+                        "latency_ms": latency_ms,
+                    }
+                    log.info(
+                        f"[GroqClient] model={model} prompt_tokens={prompt_tokens} "
+                        f"completion_tokens={completion_tokens} total_tokens={total_tokens} "
+                        f"latency_ms={latency_ms}"
+                    )
 
                     raw = resp.choices[0].message.content or ""
                     cleaned = self.clean_llm_response(raw)

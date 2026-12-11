@@ -1,46 +1,62 @@
 """
-src/admin/auth.py — Admin Kimlik Doğrulama
-==========================================
-X-Admin-Key header kontrolü.
-Startup'ta production ortamında key yoksa uygulamayı başlatmaz.
+src/admin/auth.py — Admin Kimlik Doğrulama (Google OAuth Session)
+================================================================
+httpOnly admin_session cookie içindeki JWT token'ı doğrular.
+Email, settings.ADMIN_EMAIL whitelist ile eşleşmek zorundadır.
 """
 
+import os
 from typing import Optional
+from fastapi import Request, HTTPException
 
-from fastapi import HTTPException, Security
-from fastapi.security import APIKeyHeader
-
-from config.settings import settings
+from src.config.settings import settings
 from core.logging import log
+from src.admin.google_auth import verify_session_token
 
-_admin_key_header = APIKeyHeader(name="X-Admin-Key", auto_error=False)
 
-
-def check_admin_key_at_startup() -> None:
+def check_admin_auth_at_startup() -> None:
     """
     Uygulama lifespan başlangıcında çağrılır.
-    ENV=production iken ADMIN_API_KEY boşsa uygulamayı başlatmaz.
+    ENV=production iken OAuth ve Admin ayarları eksikse uygulamayı başlatmaz.
     """
-    if settings.ENV == "production" and not settings.ADMIN_API_KEY:
-        raise RuntimeError(
-            "[Auth] ADMIN_API_KEY env var zorunludur (ENV=production). "
-            "Uygulamayı başlatmak için bu değeri .env dosyasına veya "
-            "ortam değişkenlerine ekleyin."
-        )
-    if not settings.ADMIN_API_KEY:
-        log.warning(
-            "[Auth] ADMIN_API_KEY ayarlanmamış — admin endpoint'leri "
-            "korumasız çalışıyor (dev modu). Production'da bu kabul edilemez."
-        )
+    if settings.ENV == "production":
+        missing = []
+        if not os.getenv("GOOGLE_CLIENT_ID"):
+            missing.append("GOOGLE_CLIENT_ID")
+        if not os.getenv("GOOGLE_CLIENT_SECRET"):
+            missing.append("GOOGLE_CLIENT_SECRET")
+        if not settings.ADMIN_EMAIL:
+            missing.append("ADMIN_EMAIL")
+        if not settings.JWT_SECRET:
+            missing.append("JWT_SECRET")
+        if not settings.SESSION_SECRET:
+            missing.append("SESSION_SECRET")
+        if missing:
+            raise RuntimeError(
+                f"[Auth] Production ortamında zorunlu OAuth değişkenleri eksik: {', '.join(missing)}"
+            )
+    else:
+        if not settings.ADMIN_EMAIL:
+            log.warning("[Auth] ADMIN_EMAIL ayarlanmamış — Google OAuth login çalışmayacaktır.")
 
 
-async def verify_admin_key(key: Optional[str] = Security(_admin_key_header)) -> None:
+def verify_admin_session(request: Request) -> str:
     """
-    FastAPI Depends() ile kullanılır.
-    ADMIN_API_KEY ayarlıysa header'ı doğrular, yanlışsa 403.
-    ADMIN_API_KEY boşsa (dev modu) geçişe izin verir.
+    Admin endpoint'leri için FastAPI Depends() dependency'si.
+    admin_session cookie'sinden JWT okur ve ADMIN_EMAIL ile doğrular.
+    Başarılı ise doğrulanmış admin e-postasını döndürür.
     """
-    if not settings.ADMIN_API_KEY:
-        return
-    if key != settings.ADMIN_API_KEY:
-        raise HTTPException(status_code=403, detail="Geçersiz admin anahtarı.")
+    token = request.cookies.get("admin_session")
+    if not token:
+        raise HTTPException(status_code=401, detail="Giriş yapılmamış")
+
+    email = verify_session_token(token)
+    if not email or not settings.ADMIN_EMAIL or email.lower() != settings.ADMIN_EMAIL.lower():
+        raise HTTPException(status_code=401, detail="Geçersiz oturum")
+
+    return email
+
+
+# Geriye dönük uyumluluk için alias
+verify_admin_key = verify_admin_session
+check_admin_key_at_startup = check_admin_auth_at_startup

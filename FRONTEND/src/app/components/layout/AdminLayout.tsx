@@ -15,17 +15,59 @@ import {
   ChevronLeft,
   ChevronRight,
   Globe,
-  Database
+  Database,
+  Loader2,
+  Cpu,
+  SlidersHorizontal,
+  Activity
 } from 'lucide-react';
-import { clearAdminKey } from '../../../admin/api/adminClient';
+import { logoutAdmin, checkAdminSession } from '../../../admin/api/adminClient';
 
 export function AdminLayout() {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [isAuthChecking, setIsAuthChecking] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return window.innerWidth >= 768;
+    }
+    return true;
+  });
   const location = useLocation();
   const navigate = useNavigate();
 
+  // Yetkisiz erişim kontrolü: Oturum yoksa derhal login sayfasına yönlendir
+  React.useEffect(() => {
+    checkAdminSession().then((isAuthenticated) => {
+      if (!isAuthenticated) {
+        navigate('/admin', { replace: true });
+      } else {
+        setIsAuthChecking(false);
+      }
+    });
+  }, [navigate]);
+
+  // Mobilde sayfa değiştiğinde sidebar'ı otomatik kapat
+  React.useEffect(() => {
+    if (window.innerWidth < 768) {
+      setSidebarOpen(false);
+    }
+  }, [location.pathname]);
+
+  // Mobilde Escape tuşuna basıldığında sidebar'ı kapat
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && sidebarOpen && window.innerWidth < 768) {
+        setSidebarOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [sidebarOpen]);
+
   const menuItems = [
     { icon: LayoutDashboard, label: 'Dashboard', path: '/admin/dashboard', badge: 'AI Live' },
+    { icon: Cpu, label: 'Embedding Yönetimi', path: '/admin/dashboard/embedding', badge: 'Mürşit-TR' },
+    { icon: SlidersHorizontal, label: 'RAG Ayarları', path: '/admin/dashboard/rag-config', badge: 'Yeni' },
+    { icon: Activity, label: 'Değerlendirme & Metrikler', path: '/admin/dashboard/evaluation', badge: 'Token' },
     { icon: FolderOpen, label: 'Şirket/Büro/Avukat Belgeleri', path: '/admin/dashboard/documents' },
     { icon: Database, label: 'Corpus Yönetimi', path: '/admin/dashboard/scrape' },
     { icon: Briefcase, label: 'Çalışma Alanları', path: '/admin/dashboard/practice-areas' },
@@ -34,11 +76,25 @@ export function AdminLayout() {
     { icon: Settings, label: 'Sistem Ayarları', path: '/admin/dashboard/settings' },
   ];
 
-  const handleLogout = () => {
-    clearAdminKey();
-    localStorage.removeItem('adminToken'); // eski key temizliği
-    navigate('/admin');
+  const handleLogout = async () => {
+    await logoutAdmin();
   };
+
+  if (isAuthChecking) {
+    return (
+      <div 
+        className="min-h-screen flex items-center justify-center"
+        style={{ backgroundColor: 'var(--color-paper)' }}
+      >
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="w-8 h-8 animate-spin" style={{ color: 'var(--color-accent)' }} />
+          <span className="text-xs font-mono" style={{ color: 'var(--color-muted)' }}>
+            Yetki kontrol ediliyor...
+          </span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="admin-shell relative">

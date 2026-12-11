@@ -12,12 +12,16 @@ Faydaları:
 
 import warnings
 from pathlib import Path
+import os
 from typing import List, Optional
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-_BACKEND_DIR = Path(__file__).resolve().parent.parent
+_BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
+BASE_DIR = _BACKEND_DIR
+DATA_DIR = Path(os.getenv("DATA_DIR", BASE_DIR / "data")).resolve()
+DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 
 class Settings(BaseSettings):
@@ -82,8 +86,15 @@ class Settings(BaseSettings):
     RERANKER_MAX_DOC_CHARS: int = 512
     RERANKER_DEVICE: str = "cpu"
 
-    # ── Güvenlik ──────────────────────────────────────────────────────────────
-    ADMIN_API_KEY: Optional[str] = None   # Admin endpoint'leri için — boşsa uyarı
+    # ── Güvenlik & Google OAuth ───────────────────────────────────────────────
+    ADMIN_EMAIL: str = ""
+    JWT_SECRET: str = ""
+    SESSION_SECRET: str = ""
+    COOKIE_SECURE: Optional[bool] = None   # None ise (ENV == 'production') otomatik alınır
+    FRONTEND_URL: str = "http://localhost:5173"
+    GOOGLE_REDIRECT_URI: Optional[str] = None
+    ADMIN_API_KEY: Optional[str] = None   # Geriye dönük uyumluluk için (kullanımdan kalktı)
+    CONTACT_RETENTION_DAYS: int = 90      # KVKK: iletişim mesajı saklama süresi
 
     # ── Monitoring ────────────────────────────────────────────────────────────
     SENTRY_DSN: Optional[str] = None      # Sentry error tracking DSN
@@ -101,10 +112,27 @@ class Settings(BaseSettings):
                     UserWarning,
                     stacklevel=2,
                 )
-            if not self.ADMIN_API_KEY:
+            if not self.ADMIN_EMAIL:
                 warnings.warn(
-                    "[Security] ADMIN_API_KEY ayarlanmamış — admin endpoint'leri "
-                    "korumasız çalışacak.",
+                    "[Security] ADMIN_EMAIL ayarlanmamış — admin paneli girişi yapılamayacak.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            if not self.JWT_SECRET:
+                warnings.warn(
+                    "[Security] JWT_SECRET ayarlanmamış — JWT oturum token'ları imzalanamaz.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            if not self.SESSION_SECRET:
+                warnings.warn(
+                    "[Security] SESSION_SECRET ayarlanmamış — SessionMiddleware güvensiz.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            if not os.getenv("GOOGLE_CLIENT_ID") or not os.getenv("GOOGLE_CLIENT_SECRET"):
+                warnings.warn(
+                    "[Security] GOOGLE_CLIENT_ID/SECRET ayarlanmamış — Google OAuth çalışmayacak.",
                     UserWarning,
                     stacklevel=2,
                 )
@@ -145,11 +173,10 @@ class Settings(BaseSettings):
         models: List[str] = []
         candidates = [
             self.GROQ_MODEL,
-            "llama-3.3-70b-versatile",
-            "qwen/qwen3.6-27b",
             "openai/gpt-oss-120b",
             "openai/gpt-oss-20b",
-            "groq/compound-mini",
+            "qwen/qwen3.8-27b",
+            "allam-2-7b",
         ]
         for m in candidates:
             if m and m not in seen:

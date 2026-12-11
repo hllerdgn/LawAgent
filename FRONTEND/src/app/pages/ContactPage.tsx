@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { submitContactForm } from '../../api/contentApi';
 
 interface FormData {
   name: string;
@@ -20,6 +21,7 @@ export function ContactPage() {
   const [formData, setFormData] = useState<FormData>({
     name: '', email: '', phone: '', subject: '', message: ''
   });
+  const [honeypot, setHoneypot] = useState('');
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
@@ -55,34 +57,25 @@ export function ContactPage() {
     if (!validate()) return;
     setIsSubmitting(true);
 
-    const newMessage = {
-      id: Date.now().toString(),
-      name: formData.name,
-      email: formData.email,
-      phone: formData.phone || '',
-      subject: formData.subject,
-      message: formData.message,
-      date: 'Az önce',
-      raw_date: new Date().toISOString(),
-      read: false,
-    };
-
     try {
-      const existingStr = localStorage.getItem('lawagent_contact_messages');
-      const existing = existingStr ? JSON.parse(existingStr) : [];
-      localStorage.setItem('lawagent_contact_messages', JSON.stringify([newMessage, ...existing]));
-      window.dispatchEvent(new Event('lawagent_messages_updated'));
-    } catch (e) {
-      console.warn('LocalStorage kayıt hatası:', e);
-    }
-
-    setTimeout(() => {
+      await submitContactForm({
+        name: formData.name,
+        email: formData.email,
+        phone: formData.phone || '',
+        subject: formData.subject,
+        message: formData.message,
+        website: honeypot,
+      });
       setIsSubmitting(false);
       setSubmitSuccess(true);
       setFormData({ name: '', email: '', phone: '', subject: '', message: '' });
       setTimeout(() => setSubmitSuccess(false), 5000);
-    }, 1200);
+    } catch (err: any) {
+      setIsSubmitting(false);
+      alert('Mesaj gönderilemedi: ' + (err.message ?? 'Bilinmeyen hata'));
+    }
   };
+
 
   const inputStyle: React.CSSProperties = {
     width: '100%',
@@ -94,7 +87,7 @@ export function ContactPage() {
     border: '1px solid var(--color-rule)',
     borderRadius: 'var(--radius-md)',
     outline: 'none',
-    textTransform: 'lowercase',
+    textTransform: 'none',
     transition: 'border-color 150ms ease',
     boxSizing: 'border-box',
   };
@@ -169,12 +162,7 @@ export function ContactPage() {
       {/* Main grid */}
       <section className="lumen-section" aria-labelledby="form-title">
         <div className="lumen-shell">
-          <div style={{
-            display: "grid",
-            gridTemplateColumns: "1fr 1.5fr",
-            gap: "var(--space-10)",
-            alignItems: "start",
-          }}>
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.5fr] gap-8 lg:gap-10 items-start">
 
             {/* Left: contact info cards */}
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
@@ -239,11 +227,10 @@ export function ContactPage() {
 
             {/* Right: contact form */}
             <div
+              className="p-5 sm:p-7 lg:p-8 rounded-2xl"
               style={{
                 background: "var(--color-paper-2)",
                 border: "1px solid var(--color-rule)",
-                borderRadius: "var(--radius-lg)",
-                padding: "var(--space-8)",
               }}
             >
               <span className="eyebrow" style={{ display: "block", marginBottom: "var(--space-4)" }}>
@@ -276,8 +263,20 @@ export function ContactPage() {
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} noValidate style={{ display: "flex", flexDirection: "column", gap: "var(--space-5)" }}>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-5)" }}>
+              <form onSubmit={handleSubmit} noValidate style={{ display: "flex", flexDirection: "column", gap: "var(--space-5)", position: "relative" }}>
+                <div aria-hidden="true" style={{ position: "absolute", left: "-10000px", top: "auto", width: 1, height: 1, overflow: "hidden" }}>
+                  <label htmlFor="website">website</label>
+                  <input
+                    id="website"
+                    name="website"
+                    type="text"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={honeypot}
+                    onChange={(e) => setHoneypot(e.target.value)}
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
                   <div>
                     <label htmlFor="name" style={labelStyle}>Ad Soyad *</label>
                     <input
@@ -340,6 +339,14 @@ export function ContactPage() {
                 >
                   {isSubmitting ? "gönderiliyor..." : "mesajı gönder →"}
                 </button>
+                <p style={{
+                  fontSize: "11px",
+                  color: "var(--color-muted)",
+                  lineHeight: 1.5,
+                  margin: 0,
+                }}>
+                  Mesajınız kişisel veri içerir. KVKK kapsamında 90 gün sonra otomatik silinir.
+                </p>
               </form>
             </div>
 

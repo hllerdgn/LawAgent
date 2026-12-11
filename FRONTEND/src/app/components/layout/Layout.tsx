@@ -19,7 +19,7 @@ export function Layout() {
     <div className="lumen-page" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       <ScrollToTop />
       <Navbar />
-      <main style={{ flex: 1 }}>
+      <main style={{ flex: 1, minWidth: 0, overflowX: 'clip' }}>
         <Outlet />
       </main>
       <Footer />

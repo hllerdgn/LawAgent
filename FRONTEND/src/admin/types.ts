@@ -72,12 +72,19 @@ export interface DocumentRecord {
   id: string;
   filename: string;
   file_type: 'pdf' | 'docx' | 'txt';
-  status: 'processing' | 'indexed' | 'failed';
+  status: 'uploading' | 'preprocessing' | 'preprocessed' | 'chunking' | 'indexed' | 'failed' | 'processing';
   chunk_count: number;
   document_id: string;
+  dropped_line_count?: number;
   created_at: string;
   updated_at: string;
   error: string | null;
+}
+
+export interface DocumentDetailRecord extends DocumentRecord {
+  file_path?: string;
+  raw_text?: string | null;
+  preprocessed_text?: string | null;
 }
 
 export interface DocumentUploadResponse {
@@ -88,6 +95,17 @@ export interface DocumentUploadResponse {
   status: string;
   message: string;
 }
+
+export interface PreprocessResponse {
+  status: string;
+  doc_id: string;
+  filename: string;
+  dropped_line_count: number;
+  merged_line_count: number;
+  preprocessed_chars: number;
+  raw_chars: number;
+}
+
 
 export interface ChunkRecord {
   chunk_index: number;
@@ -119,4 +137,18 @@ export interface BoundaryShiftResponse {
   boundary_index: number;
   new_offset: number;
   chunks: [ChunkRecord, ChunkRecord];
+}
+
+export interface RechunkResponse {
+  status: string;
+  doc_id: string;
+  target_count: number;
+  actual_count: number;
+  chunks: ChunkRecord[];
+}
+
+export interface ChunkDocumentResponse {
+  status: string;
+  doc_id: string;
+  message: string;
 }

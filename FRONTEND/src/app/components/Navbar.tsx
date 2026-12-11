@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useSiteName } from '../hooks/useSiteName';
 
@@ -15,6 +15,21 @@ export function Navbar() {
   const location = useLocation();
 
   const siteName = useSiteName();
+
+  // Rota değiştiğinde veya Escape tuşuna basıldığında menüyü kapat
+  useEffect(() => {
+    setOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && open) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open]);
 
   return (
     <header className="lumen-nav" role="banner">
@@ -71,13 +86,15 @@ export function Navbar() {
             onClick={() => setOpen(!open)}
             aria-label={open ? "menüyü kapat" : "menüyü aç"}
             aria-expanded={open}
+            aria-controls="mobile-nav-drawer"
             style={{
-              display: "none",
               background: "none",
               border: "none",
               cursor: "pointer",
               padding: "8px",
               color: "var(--color-ink)",
+              fontSize: "1.25rem",
+              lineHeight: 1,
             }}
           >
             {open ? "✕" : "☰"}
@@ -88,6 +105,7 @@ export function Navbar() {
       {/* Mobile drawer */}
       {open && (
         <div
+          id="mobile-nav-drawer"
           style={{
             borderTop: "1px solid var(--color-rule)",
             background: "var(--color-paper)",

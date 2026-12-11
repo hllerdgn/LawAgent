@@ -2,6 +2,7 @@ import React from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Calendar, User, Tag, Clock, Sparkles } from 'lucide-react';
 import { ImageWithFallback } from '../components/ImageWithFallback';
+import { sanitizeHtml } from '../lib/sanitizeHtml';
 
 export function BlogPostPage() {
   const { slug } = useParams();
@@ -114,7 +115,7 @@ export function BlogPostPage() {
           <div className="max-w-3xl mx-auto">
             <div 
               className="prose prose-slate prose-lg max-w-none leading-relaxed text-slate-700 font-sans"
-              dangerouslySetInnerHTML={{ __html: post.content }}
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(post.content) }}
             />
             
             {/* AI Assistant Banner */}

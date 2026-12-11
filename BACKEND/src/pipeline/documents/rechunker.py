@@ -1,11 +1,11 @@
 """
-src/pipeline/documents/rechunker.py — Chunk Sinir Kaydirma, Bolme ve Birlestirme
-=================================================================================
+src/admin/rechunker.py — Chunk Sinir Kaydirma, Bolme ve Birlestirme
+===================================================================
 shift_boundary : Iki bitisik chunk arasindaki siniri kaydirma
 split_chunk    : Bir chunk'i iki parcaya bolme
 merge_chunks   : Iki ardisik chunk'i birlestirme
 
-Tum metin operasyonlari full_text kaynaği uzerinden yapilir (string concat YOKSUN),
+Tum metin operasyonlari full_text kaynağı uzerinden yapilir (string concat YOKSUN),
 bu sayede round-trip tutarliligi (split+merge sonrasi bit-bit esit metin) garantilenir.
 """
 
@@ -17,6 +17,7 @@ from fastapi import HTTPException
 
 from src.pipeline.documents import doc_store
 from src.pipeline.documents.doc_store import ChunkRecord
+from src.pipeline.documents.parser import split_into_sentences
 
 MIN_CHUNK_CHARS = 20  # Bolme/kaydirma sonrasi izin verilen minimum chunk uzunlugu
 
@@ -159,7 +160,7 @@ def split_chunk(
     doc_id: str,
     chunk_index: int,
     split_offset: int,
-) -> Tuple[ChunkRecord, ChunkRecord]:
+) -> Tuple[ChunkRecord, ChunkRecord, str]:
     """
     Chunk[chunk_index]'i split_offset noktasindan iki parcaya boler.
     split_offset: full_text icindeki karakter pozisyonu (chunk.start_char < split_offset < chunk.end_char)
@@ -170,7 +171,7 @@ def split_chunk(
     3. Iki yeni chunk eklenir: A=[start_char, split_offset), B=[split_offset, end_char)
     4. Qdrant: eski point silinir, 2 yeni point upsert edilir (caller tarafindan)
 
-    Doner: (chunk_a, chunk_b) — SQLite'a yazilmis hali
+    Doner: (chunk_a, chunk_b, old_point_id) — SQLite'a yazilmis hali
     """
     record = doc_store.get_document(doc_id)
     if not record:
@@ -245,7 +246,7 @@ def merge_chunks(
     doc_id: str,
     chunk_index_a: int,
     chunk_index_b: int,
-) -> Tuple[ChunkRecord, str, str]:
+) -> Tuple[ChunkRecord, str, str, Optional[str]]:
     """
     Chunk[chunk_index_a] ve Chunk[chunk_index_b]'yi birlestirir.
     Sadece ardisik chunk'lar birlestirilir (chunk_index_b == chunk_index_a + 1).
@@ -259,7 +260,7 @@ def merge_chunks(
     3. Yeni birlesik chunk eklenir (chunk_index_a konumuna)
     4. Qdrant: 2 eski point silinir, 1 yeni upsert edilir (caller tarafindan)
 
-    Doner: (merged_chunk, old_point_id_a, old_point_id_b)
+    Doner: (merged_chunk, old_point_id_a, old_point_id_b, warning_text)
     """
     if chunk_index_b != chunk_index_a + 1:
         raise HTTPException(
@@ -314,3 +315,162 @@ def merge_chunks(
         f"old_points=[{old_point_id_a}, {old_point_id_b}], new_point={new_point_id}"
     )
     return merged_chunk, old_point_id_a, old_point_id_b, warning_text
+
+
+# ── rechunk_to_count ───────────────────────────────────────────────────────────
+
+def rechunk_to_count(
+    doc_id: str,
+    target_count: int,
+    force: bool = False,
+) -> list:
+    """
+    Belgenin full_text'ini cumle sinirlarinda target_count parcaya (yaklasik esit)
+    yeniden boler. Eski TUM SQLite chunk'lari silinir; yeni chunk'lar eklenir.
+
+    Manuel duzenleme korumasi:
+    - Eger manually_edited=True chunk varsa ve force=False ise HTTP 409 firlatir.
+
+    Qdrant'tan eski vektorlerin silinmesi ve yeni vektorlerin indexlenmesi
+    CALLER (document_routes.py) tarafindan yapilir — bu fonksiyon sadece SQLite
+    operasyonlarini gerceklestirir.
+
+    Dondurur: list[ChunkRecord] — yeni chunk listesi (sirali)
+    """
+    MIN_TARGET = 1
+    MAX_TARGET = 500
+
+    if not (MIN_TARGET <= target_count <= MAX_TARGET):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"target_count={target_count} gecersiz. "
+                f"Izin verilen aralik: [{MIN_TARGET}, {MAX_TARGET}]."
+            ),
+        )
+
+    record = doc_store.get_document(doc_id)
+    if not record:
+        raise HTTPException(status_code=404, detail=f"Belge bulunamadi: {doc_id}")
+
+    # Manuel düzenleme koruması — fonksiyonda doğrudan kontrol
+    existing_chunks = doc_store.get_all_chunks(doc_id)
+    manually_edited_count = sum(1 for c in existing_chunks if c.manually_edited)
+    if manually_edited_count > 0 and not force:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"{manually_edited_count} chunk elle düzenlenmiş. Devam etmek için "
+                f"force=true gönderin (bu düzenlemeler kalıcı olarak silinecek)."
+            ),
+        )
+
+    full_text = _require_full_text_and_offsets(doc_id, record.filename)
+
+    # Cümle-bazlı bölme
+    sentences = split_into_sentences(full_text)  # [(text, start_char, end_char), ...]
+    total_sentences = len(sentences)
+    if total_sentences == 0:
+        raise HTTPException(status_code=422, detail="Belgede cümle bulunamadı.")
+
+    actual_count = min(target_count, total_sentences)
+    if actual_count < target_count:
+        log.warning(
+            f"[Rechunker] rechunk_to_count: target_count={target_count} > "
+            f"total_sentences={total_sentences}; actual_count={actual_count} olarak duzeltildi."
+        )
+
+    sentences_per_chunk = total_sentences / actual_count
+
+    chunk_boundaries: list[tuple[int, int]] = []
+    for i in range(actual_count):
+        s_start_idx = round(i * sentences_per_chunk)
+        s_end_idx   = round((i + 1) * sentences_per_chunk)
+        s_start_idx = min(s_start_idx, total_sentences - 1)
+        s_end_idx   = min(s_end_idx, total_sentences)
+        if s_end_idx <= s_start_idx:
+            s_end_idx = s_start_idx + 1
+
+        start_char = sentences[s_start_idx][1]      # cümlenin start_char'ı
+        end_char   = sentences[s_end_idx - 1][2]     # son cümlenin end_char'ı
+        if i == actual_count - 1:
+            end_char = len(full_text)
+        chunk_boundaries.append((start_char, end_char))
+
+    # Metin kesme için full_text'ten kes (concat DEĞİL — round-trip garantisi)
+    chunk_texts  = [full_text[s:e] for s, e in chunk_boundaries]
+    chunk_offsets = chunk_boundaries
+
+    # ── SQLite: eski chunk'ları sil, yenilerini yaz ───────────────────────────
+    doc_store.save_chunks(doc_id, chunk_texts, chunk_offsets)
+
+    # documents tablosunu güncelle
+    doc_store.update_document(doc_id, chunk_count=actual_count)
+
+    # Taze kayıtları döndür
+    new_chunks = doc_store.get_all_chunks(doc_id)
+
+    log.info(
+        f"[Rechunker] rechunk_to_count: doc={doc_id}, "
+        f"target={target_count}, actual={actual_count}, "
+        f"total_sentences={total_sentences}, total_chars={len(full_text)}"
+    )
+    return new_chunks
+
+
+def execute_boundary_shift(
+    doc_id: str,
+    document_id: str,
+    boundary_index: int,
+    new_offset: int,
+    qdrant_client,
+    embedder,
+    collection_name: str,
+):
+    """
+    Chunk sinirini SQLite'ta kaydirir ve etkilenen iki chunk'i Qdrant'ta yeniden embed eder.
+    """
+    from src.pipeline.documents.indexer import index_single_chunk
+
+    updated_n, updated_n1 = shift_boundary(doc_id, boundary_index, new_offset)
+    index_single_chunk(
+        document_id, updated_n.chunk_index, updated_n.chunk_text,
+        embedder, qdrant_client, collection_name,
+    )
+    index_single_chunk(
+        document_id, updated_n1.chunk_index, updated_n1.chunk_text,
+        embedder, qdrant_client, collection_name,
+    )
+    log.info(
+        f"[Rechunker] Boundary shift Qdrant upsert tamamlandi: "
+        f"doc_id={doc_id}, chunks=[{updated_n.chunk_index}, {updated_n1.chunk_index}]"
+    )
+    return updated_n, updated_n1
+
+
+def execute_rechunk(
+    doc_id: str,
+    document_id: str,
+    target_count: int,
+    force: bool,
+    qdrant_client,
+    embedder,
+    collection_name: str,
+):
+    """
+    Belgeyi hedef sayiya gore yeniden boler ve Qdrant'taki vektorleri gunceller.
+    """
+    from src.pipeline.documents.indexer import delete_document_vectors, index_document
+
+    new_chunks = rechunk_to_count(doc_id, target_count, force)
+    try:
+        delete_document_vectors(document_id, qdrant_client, collection_name)
+        log.info(f"[Rechunker] Eski Qdrant vektorleri silindi: doc_id={doc_id}")
+    except Exception as e:
+        log.warning(f"[Rechunker] Qdrant silme hatasi (devam ediliyor): {e}")
+
+    chunk_texts = [c.chunk_text for c in new_chunks]
+    index_document(document_id, chunk_texts, embedder, qdrant_client, collection_name)
+    log.info(f"[Rechunker] Yeni chunk'lar indexlendi: doc_id={doc_id}, count={len(new_chunks)}")
+    return new_chunks
+

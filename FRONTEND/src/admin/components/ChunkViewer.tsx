@@ -16,7 +16,7 @@ import {
   Check,
   XCircle,
 } from 'lucide-react';
-import { useDocumentChunks, useShiftBoundary } from '../hooks/useDocuments';
+import { useDocumentChunks, useShiftBoundary, useRechunk } from '../hooks/useDocuments';
 import type { DocumentRecord, ChunkRecord } from '../types';
 
 // ─── Sabitler ─────────────────────────────────────────────────────────────────
@@ -151,7 +151,7 @@ function BoundaryEditor({ chunkA, chunkB, boundaryIndex, docId, onClose }: Bound
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '24px',
+        padding: 'clamp(8px, 2.5vw, 24px)',
       }}
       onClick={onClose}
     >
@@ -446,6 +446,13 @@ interface ChunkViewerProps {
 export function ChunkViewer({ doc, onClose }: ChunkViewerProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
 
+  // ── Rechunk state ───────────────────────────────────────────────────────────
+  const [rechunkTarget, setRechunkTarget] = useState<number>(doc.chunk_count || 10);
+  const [showRechunkConfirm, setShowRechunkConfirm] = useState(false);
+  const [confirmModalMessage, setConfirmModalMessage] = useState<string | null>(null);
+  const [rechunkErrorMessage, setRechunkErrorMessage] = useState<string | null>(null);
+  const { mutate: rechunk, isPending: isRechunking } = useRechunk(doc.id);
+
   const {
     data,
     isLoading,
@@ -467,6 +474,45 @@ export function ChunkViewer({ doc, onClose }: ChunkViewerProps) {
     [onClose]
   );
 
+  // ── Rechunk trigger ─────────────────────────────────────────────────────────
+  const hasManualEdits = allChunks.some((c) => c.manually_edited);
+
+  const handleRechunkClick = () => {
+    setRechunkErrorMessage(null);
+    if (hasManualEdits) {
+      setConfirmModalMessage(null);
+      setShowRechunkConfirm(true);
+    } else {
+      rechunk(
+        { targetCount: rechunkTarget, force: false },
+        {
+          onError: (err) => {
+            // Backend 409 guard: manuel duzenlenmis chunk varsa 409 yakalanip onay modalina yonlendirilir
+            if (err.message.includes('elle düzenlenmiş') || err.message.includes('force=true')) {
+              setConfirmModalMessage(err.message);
+              setShowRechunkConfirm(true);
+            } else {
+              setRechunkErrorMessage(err.message);
+            }
+          },
+        }
+      );
+    }
+  };
+
+  const handleRechunkConfirm = () => {
+    setRechunkErrorMessage(null);
+    setShowRechunkConfirm(false);
+    rechunk(
+      { targetCount: rechunkTarget, force: true },
+      {
+        onError: (err) => {
+          setRechunkErrorMessage(err.message);
+        },
+      }
+    );
+  };
+
   return (
     <div
       ref={overlayRef}
@@ -480,7 +526,7 @@ export function ChunkViewer({ doc, onClose }: ChunkViewerProps) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '24px',
+        padding: 'clamp(8px, 2.5vw, 24px)',
       }}
     >
       <div
@@ -495,6 +541,7 @@ export function ChunkViewer({ doc, onClose }: ChunkViewerProps) {
           borderRadius: '18px',
           boxShadow: '0 24px 80px rgba(0,0,0,0.45)',
           overflow: 'hidden',
+          position: 'relative',
         }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -582,6 +629,237 @@ export function ChunkViewer({ doc, onClose }: ChunkViewerProps) {
             <X style={{ width: '16px', height: '16px' }} />
           </button>
         </div>
+
+        {/* ── Rechunk Toolbar ── */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            padding: '10px 20px',
+            borderBottom: '1px solid color-mix(in oklch, var(--color-accent) 8%, transparent)',
+            background: 'color-mix(in oklch, var(--color-paper-2) 40%, transparent)',
+            flexShrink: 0,
+            flexWrap: 'wrap',
+          }}
+        >
+          <span
+            style={{
+              fontSize: '11px',
+              fontWeight: 600,
+              color: 'var(--color-muted)',
+              fontFamily: 'var(--font-label)',
+              flexShrink: 0,
+            }}
+          >
+            Yeniden Böl:
+          </span>
+          <input
+            id="rechunk-target-input"
+            type="number"
+            min={1}
+            max={500}
+            value={rechunkTarget}
+            onChange={(e) => setRechunkTarget(Math.max(1, Math.min(500, parseInt(e.target.value, 10) || 1)))}
+            disabled={isRechunking}
+            style={{
+              width: '68px',
+              padding: '4px 8px',
+              borderRadius: '7px',
+              border: '1px solid color-mix(in oklch, var(--color-accent) 25%, transparent)',
+              background: 'var(--color-paper)',
+              color: 'var(--color-ink)',
+              fontFamily: 'var(--font-label, monospace)',
+              fontSize: '12px',
+              textAlign: 'center',
+              outline: 'none',
+            }}
+            title="Hedef chunk sayısı"
+          />
+          <span style={{ fontSize: '11px', color: 'var(--color-muted)', fontFamily: 'var(--font-label)' }}>chunk</span>
+          <button
+            id="rechunk-submit-btn"
+            onClick={handleRechunkClick}
+            disabled={isRechunking}
+            className="admin-btn-primary"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              padding: '5px 14px',
+              fontSize: '11px',
+              opacity: isRechunking ? 0.6 : 1,
+              cursor: isRechunking ? 'not-allowed' : 'pointer',
+            }}
+          >
+            {isRechunking ? (
+              <>
+                <Loader2 style={{ width: '11px', height: '11px', animation: 'spin 1s linear infinite' }} />
+                İşleniyor...
+              </>
+            ) : (
+              <>
+                <Scissors style={{ width: '11px', height: '11px' }} />
+                Yeniden Böl
+              </>
+            )}
+          </button>
+          {hasManualEdits && (
+            <span
+              style={{
+                fontSize: '10px',
+                padding: '2px 8px',
+                borderRadius: '999px',
+                background: 'color-mix(in oklch, #f59e0b 15%, transparent)',
+                color: '#d97706',
+                border: '1px solid color-mix(in oklch, #f59e0b 30%, transparent)',
+                fontFamily: 'var(--font-label)',
+              }}
+            >
+              ⚠ Manuel düzenlenmiş chunk var
+            </span>
+          )}
+          <span
+            style={{
+              fontSize: '10px',
+              color: 'var(--color-muted)',
+              fontFamily: 'var(--font-label)',
+              marginLeft: 'auto',
+            }}
+          >
+            Bu işlem O(N) — tüm chunk'lar yeniden embed edilir
+          </span>
+        </div>
+
+        {/* ── Rechunk Hata Bildirimi ── */}
+        {rechunkErrorMessage && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '8px 20px',
+              background: 'color-mix(in oklch, #ef4444 12%, transparent)',
+              borderBottom: '1px solid color-mix(in oklch, #ef4444 25%, transparent)',
+              color: '#dc2626',
+              fontSize: '12px',
+              flexShrink: 0,
+            }}
+          >
+            <AlertCircle style={{ width: '14px', height: '14px', flexShrink: 0 }} />
+            <span style={{ flex: 1 }}>{rechunkErrorMessage}</span>
+            <button
+              onClick={() => setRechunkErrorMessage(null)}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                cursor: 'pointer',
+                color: '#dc2626',
+                padding: '2px',
+              }}
+              title="Kapat"
+            >
+              <X style={{ width: '12px', height: '12px' }} />
+            </button>
+          </div>
+        )}
+
+        {/* ── Rechunk Onay Modalı ── */}
+        {showRechunkConfirm && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 10,
+              background: 'rgba(0,0,0,0.5)',
+              backdropFilter: 'blur(3px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '24px',
+              borderRadius: '18px',
+            }}
+          >
+            <div
+              style={{
+                background: 'var(--color-paper)',
+                border: '1px solid color-mix(in oklch, #f59e0b 35%, transparent)',
+                borderRadius: '14px',
+                padding: '24px',
+                maxWidth: '420px',
+                width: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '16px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+                <AlertCircle style={{ width: '20px', height: '20px', color: '#f59e0b', flexShrink: 0, marginTop: '2px' }} />
+                <div>
+                  <div
+                    style={{
+                      fontSize: '14px',
+                      fontWeight: 700,
+                      color: 'var(--color-ink)',
+                      marginBottom: '6px',
+                    }}
+                  >
+                    Manuel düzenlemeler silinecek
+                  </div>
+                  <div style={{ fontSize: '12px', color: 'var(--color-muted)', lineHeight: '1.6' }}>
+                    {confirmModalMessage ? (
+                      confirmModalMessage
+                    ) : (
+                      <>
+                        Bu belgede elle düzenlenmiş chunk'lar var.
+                        Yeniden bölme işlemi <strong>tüm mevcut chunk'ları silecek</strong> ve
+                        {' '}{rechunkTarget} yeni chunk oluşturacak.
+                        Manuel düzenlemeler <strong>geri alınamaz</strong>.
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                <button
+                  id="rechunk-cancel-btn"
+                  onClick={() => setShowRechunkConfirm(false)}
+                  style={{
+                    padding: '7px 16px',
+                    borderRadius: '8px',
+                    border: '1px solid color-mix(in oklch, var(--color-accent) 25%, transparent)',
+                    background: 'transparent',
+                    color: 'var(--color-muted)',
+                    cursor: 'pointer',
+                    fontSize: '12px',
+                  }}
+                >
+                  İptal
+                </button>
+                <button
+                  id="rechunk-confirm-btn"
+                  onClick={handleRechunkConfirm}
+                  style={{
+                    padding: '7px 16px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: '#f59e0b',
+                    color: '#000',
+                    cursor: 'pointer',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                  }}
+                >
+                  <Check style={{ width: '12px', height: '12px' }} />
+                  Evet, Yeniden Böl
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* ── Chunk Listesi ── */}
         <div

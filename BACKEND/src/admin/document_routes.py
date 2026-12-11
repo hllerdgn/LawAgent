@@ -7,6 +7,10 @@ Endpointler:
   GET    /admin/documents/{id}                - Tek belge detayi
   GET    /admin/documents/{id}/chunks         - Belge chunk'lari (sayfalanmis)
   DELETE /admin/documents/{id}               - Belge + vektorleri sil
+  POST   /admin/documents/{id}/preprocess     - Belgeyi preprocess et
+  POST   /admin/documents/{id}/chunk          - Preprocessed belgeyi chunk'la ve indexle
+  PATCH  /admin/documents/{id}/chunks/boundary- Chunk sinirini kaydir
+  POST   /admin/documents/{id}/chunks/rechunk - Hedef sayiya gore yeniden bol
 """
 
 import os
@@ -20,24 +24,25 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFi
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from src.admin.auth import verify_admin_key
+from src.admin.auth import verify_admin_session
 from src.scope_checker import clear_route_cache
-from src.pipeline.documents import doc_store
-from src.pipeline.documents.parser import parse_document, chunk_generic
-from src.pipeline.documents.rechunker import shift_boundary
-from src.pipeline.documents.indexer import (
+from src.pipeline.documents import (
+    doc_store,
+    process_parse_and_preprocess,
+    process_chunk_and_index,
+    preprocess_document,
+    execute_boundary_shift,
+    execute_rechunk,
     delete_document_vectors,
-    index_document,
-    index_single_chunk,
-    ensure_company_collection,
 )
+from src.config.settings import DATA_DIR
 
 log = logging.getLogger("LawAgent.DocumentRoutes")
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(verify_admin_session)])
 
 # Yuklemeler icin dizin
-_UPLOAD_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "company_docs"
+_UPLOAD_DIR = DATA_DIR / "company_docs"
 _UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 # Kabul edilen MIME tipleri ve uzantilari
@@ -65,53 +70,31 @@ def _get_qdrant_and_embedder():
 
 
 def _get_company_collection() -> str:
-    from config.settings import settings
+    from src.config.settings import settings
     return settings.COMPANY_COLLECTION_NAME
 
 
-# ── Background Task ──────────────────────────────────────────────────────────
+# ── Background Tasks ──────────────────────────────────────────────────────────
 
-async def _process_and_index(doc_id: str, file_path: str, file_type: str, document_id: str) -> None:
-    """Parse -> Chunk (ofsetli) -> Embed -> Index pipeline (arka planda calisir)."""
+async def _parse_and_preprocess(doc_id: str, file_path: str, file_type: str, document_id: str) -> None:
+    """Parse -> Preprocess (arka planda calisir, status='preprocessed' ile sonlanir)."""
     try:
-        log.info(f"[DocumentRoutes] Isleme basladi: doc_id={doc_id}, file={file_path}")
+        await run_in_threadpool(process_parse_and_preprocess, doc_id, file_path, file_type)
+    except Exception as e:
+        log.error(f"[DocumentRoutes] Preprocessing hatasi: doc_id={doc_id}, hata={e}")
 
-        # 1. Parse -- ham metni al
-        text = await run_in_threadpool(parse_document, file_path, file_type)
-        if not text.strip():
-            raise ValueError("Belgeden metin cikarilamadi.")
 
-        # 2. Ham metni SQLite'a kaydet (sinir kaydirma icin gerekli)
-        await run_in_threadpool(doc_store.save_full_text, doc_id, text)
-
-        # 3. Chunk -- (chunk_text, start_char, end_char) tuple listesi
-        chunk_tuples = chunk_generic(text)
-        if not chunk_tuples:
-            raise ValueError("Metinden chunk olusturulamadi.")
-
-        chunk_texts = [t for t, _s, _e in chunk_tuples]
-        chunk_offsets = [(s, e) for _t, s, e in chunk_tuples]
-
-        # 4. Embed & Index (Qdrant)
+async def _chunk_and_index(doc_id: str, document_id: str) -> None:
+    """Preprocessed metin uzerinden Chunk -> Embed -> Index pipeline (arka planda calisir)."""
+    try:
         collection_name = _get_company_collection()
         qdrant, embedder = await run_in_threadpool(_get_qdrant_and_embedder)
-        chunk_count = await run_in_threadpool(
-            index_document, document_id, chunk_texts, embedder, qdrant, collection_name
-        )
-
-        # 5. Chunk metinlerini + ofsetleri SQLite'a yaz
         await run_in_threadpool(
-            doc_store.save_chunks, doc_id, chunk_texts, chunk_offsets
+            process_chunk_and_index, doc_id, document_id, qdrant, embedder, collection_name
         )
-
-        # 6. Kaydi guncelle
-        doc_store.update_document(doc_id, status="indexed", chunk_count=chunk_count)
         clear_route_cache()
-        log.info(f"[DocumentRoutes] Indexleme tamamlandi: doc_id={doc_id}, chunk_count={chunk_count}")
-
     except Exception as e:
-        log.error(f"[DocumentRoutes] Isleme hatasi: doc_id={doc_id}, hata={e}")
-        doc_store.update_document(doc_id, status="failed", error=str(e)[:500])
+        log.error(f"[DocumentRoutes] Chunklama/Indexleme hatasi: doc_id={doc_id}, hata={e}")
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
@@ -120,14 +103,13 @@ async def _process_and_index(doc_id: str, file_path: str, file_type: str, docume
 async def upload_document(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
-    _: None = Depends(verify_admin_key),
+    _: str = Depends(verify_admin_session),
 ):
     """
     PDF, DOCX veya TXT belge yukle.
     - Max 10 MB
     - Ayni belge (dosya adi slug) zaten varsa OVERWRITE edilir.
     """
-    # 1. Format kontrolu
     ext = (file.filename or "").rsplit(".", 1)[-1].lower()
     content_type = (file.content_type or "").split(";")[0].strip()
     if ext not in _ALLOWED_EXT and content_type not in _ALLOWED_MIME:
@@ -141,19 +123,17 @@ async def upload_document(
             detail=f"Desteklenmeyen uzanti: .{ext}. Kabul edilen: .pdf, .docx, .txt",
         )
 
-    # 2. Boyut kontrolu (once icerigi oku)
     contents = await file.read()
     if len(contents) > _MAX_BYTES:
         raise HTTPException(
             status_code=422,
-            detail=f"Dosya boyutu siniri asisdi ({len(contents)/1024/1024:.1f} MB). Max 10 MB.",
+            detail=f"Dosya boyutu siniri asildi ({len(contents)/1024/1024:.1f} MB). Max 10 MB.",
         )
 
     filename = file.filename or f"document.{ext}"
     document_id = _slugify(Path(filename).stem)
     collection_name = _get_company_collection()
 
-    # 3. Overwrite: eski vektorleri sil, eski DB kaydini sil
     existing = doc_store.get_document_by_document_id(document_id)
     if existing:
         log.info(f"[DocumentRoutes] Overwrite: document_id='{document_id}', eski kayit siliniyor.")
@@ -162,7 +142,6 @@ async def upload_document(
             delete_document_vectors(document_id, qdrant, collection_name)
         except Exception as e:
             log.warning(f"[DocumentRoutes] Eski vektorler silinemedi: {e}")
-        # Eski dosyayi sil
         if existing.file_path:
             try:
                 Path(existing.file_path).unlink(missing_ok=True)
@@ -170,11 +149,9 @@ async def upload_document(
                 pass
         doc_store.delete_document(existing.id)
 
-    # 4. Dosyayi kaydet
     save_path = _UPLOAD_DIR / f"{document_id}.{ext}"
     save_path.write_bytes(contents)
 
-    # 5. DB kaydi olustur
     record = doc_store.create_document(
         filename=filename,
         file_type=ext,
@@ -182,21 +159,20 @@ async def upload_document(
         file_path=str(save_path),
     )
 
-    # 6. Background task baslat
-    background_tasks.add_task(_process_and_index, record.id, str(save_path), ext, document_id)
+    background_tasks.add_task(_parse_and_preprocess, record.id, str(save_path), ext, document_id)
 
     return {
         "id": record.id,
         "document_id": document_id,
         "filename": filename,
         "file_type": ext,
-        "status": "processing",
-        "message": f"'{filename}' yuklendi, islem arka planda devam ediyor.",
+        "status": "uploading",
+        "message": f"'{filename}' yuklendi, preprocessing arka planda baslatildi.",
     }
 
 
 @router.get("/documents", summary="Belge listesi", tags=["Documents"])
-async def list_documents(_: None = Depends(verify_admin_key)):
+async def list_documents(_: str = Depends(verify_admin_session)):
     """Yuklenmis tum sirket belgelerini listeler."""
     records = doc_store.list_documents()
     return {
@@ -219,7 +195,7 @@ async def list_documents(_: None = Depends(verify_admin_key)):
 
 
 @router.get("/documents/{doc_id}", summary="Belge detayi", tags=["Documents"])
-async def get_document(doc_id: str, _: None = Depends(verify_admin_key)):
+async def get_document(doc_id: str, _: str = Depends(verify_admin_session)):
     """Tek belge detayini dondurur."""
     record = doc_store.get_document(doc_id)
     if not record:
@@ -232,6 +208,10 @@ async def get_document(doc_id: str, _: None = Depends(verify_admin_key)):
         "chunk_count": record.chunk_count,
         "document_id": record.document_id,
         "file_path": record.file_path,
+        "dropped_line_count": record.dropped_line_count,
+        "raw_text": doc_store.get_raw_text(record.id) or doc_store.get_full_text(record.id),
+        "preprocessed_text": doc_store.get_preprocessed_text(record.id),
+        "footnotes": doc_store.get_footnotes(record.id),
         "created_at": record.created_at,
         "updated_at": record.updated_at,
         "error": record.error,
@@ -239,7 +219,7 @@ async def get_document(doc_id: str, _: None = Depends(verify_admin_key)):
 
 
 @router.delete("/documents/{doc_id}", summary="Belge sil", tags=["Documents"])
-async def delete_document(doc_id: str, _: None = Depends(verify_admin_key)):
+async def delete_document(doc_id: str, _: str = Depends(verify_admin_session)):
     """
     Belgeyi ve company_corpus'taki vektorlerini siler.
     """
@@ -249,28 +229,149 @@ async def delete_document(doc_id: str, _: None = Depends(verify_admin_key)):
 
     collection_name = _get_company_collection()
 
-    # 1. Vektorleri sil
     try:
         qdrant, _ = _get_qdrant_and_embedder()
         delete_document_vectors(record.document_id, qdrant, collection_name)
     except Exception as e:
         log.warning(f"[DocumentRoutes] Vektor silme hatasi (doc_id={doc_id}): {e}")
 
-    # 2. SQLite chunk'larini sil (cascade)
     doc_store.delete_chunks(doc_id)
 
-    # 3. Dosyayi sil
     if record.file_path:
         try:
             Path(record.file_path).unlink(missing_ok=True)
         except Exception as e:
             log.warning(f"[DocumentRoutes] Dosya silinemedi ({record.file_path}): {e}")
 
-    # 4. DB kaydini sil
     doc_store.delete_document(doc_id)
     clear_route_cache()
 
     return {"status": "ok", "message": f"'{record.filename}' ve ilgili vektorler silindi."}
+
+
+# ── Preprocess Endpoint ───────────────────────────────────────────────────────
+
+@router.post("/documents/{doc_id}/preprocess", summary="Belgeyi preprocess et", tags=["Documents"])
+async def preprocess_document_route(
+    doc_id: str,
+    force: bool = Query(default=False, description="Mevcut chunk'lari ve manuel duzenlemeleri sil"),
+    _: str = Depends(verify_admin_session),
+):
+    """
+    Daha once yuklenmis belgenin ham metnini preprocessing pipeline'indan gecirir.
+    """
+    record = doc_store.get_document(doc_id)
+    if not record:
+        raise HTTPException(status_code=404, detail=f"Belge bulunamadi: {doc_id}")
+
+    raw_text = doc_store.get_raw_text(doc_id) or doc_store.get_full_text(doc_id)
+    if not raw_text:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"'{record.filename}' belgesi icin ham metin bulunamadi. "
+                "Bu islem icin belgeyi silin ve yeniden yukleyin."
+            ),
+        )
+
+    existing_chunks = doc_store.get_all_chunks(doc_id)
+    if existing_chunks:
+        manually_edited_count = sum(1 for c in existing_chunks if c.manually_edited)
+        if manually_edited_count > 0 and not force:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"{manually_edited_count} chunk elle düzenlenmiş. "
+                    "Yeniden preprocess etmek mevcut tüm chunk'ları ve düzenlemeleri silecektir. "
+                    "Devam etmek için force=true gönderin."
+                ),
+            )
+        collection_name = _get_company_collection()
+        try:
+            qdrant, _ = _get_qdrant_and_embedder()
+            delete_document_vectors(record.document_id, qdrant, collection_name)
+        except Exception as e:
+            log.warning(f"[DocumentRoutes] Preprocess oncesi Qdrant silme hatasi: {e}")
+        doc_store.delete_chunks(doc_id)
+        doc_store.update_document(doc_id, chunk_count=0)
+
+    doc_store.update_document(doc_id, status="preprocessing")
+    try:
+        prep_result = await run_in_threadpool(preprocess_document, raw_text)
+    except Exception as e:
+        doc_store.update_document(doc_id, status="failed", error=str(e)[:500])
+        raise HTTPException(status_code=500, detail=f"Preprocessing hatasi: {e}")
+
+    preprocessed_text = prep_result["preprocessed_text"]
+    dropped_line_count = prep_result["dropped_line_count"]
+    merged_line_count = prep_result.get("merged_line_count", 0)
+    footnotes = prep_result.get("footnotes", [])
+
+    await run_in_threadpool(
+        doc_store.save_preprocessed_text, doc_id, preprocessed_text, dropped_line_count, footnotes
+    )
+    doc_store.update_document(
+        doc_id,
+        status="preprocessed",
+        dropped_line_count=dropped_line_count,
+        chunk_count=0,
+        error=None,
+    )
+
+    log.info(
+        f"[DocumentRoutes] Preprocess tamamlandi: doc_id={doc_id}, "
+        f"dropped={dropped_line_count}, merged={merged_line_count}, footnotes={len(footnotes)}"
+    )
+
+    return {
+        "status": "ok",
+        "doc_id": doc_id,
+        "filename": record.filename,
+        "dropped_line_count": dropped_line_count,
+        "merged_line_count": merged_line_count,
+        "footnotes_count": len(footnotes),
+        "preprocessed_chars": len(preprocessed_text),
+        "raw_chars": len(raw_text),
+    }
+
+
+# ── Chunk & Index Endpoint ───────────────────────────────────────────────────
+
+@router.post("/documents/{doc_id}/chunk", summary="Belgeyi chunk'la ve indexle", tags=["Documents"])
+async def chunk_document_route(
+    doc_id: str,
+    background_tasks: BackgroundTasks,
+    _: str = Depends(verify_admin_session),
+):
+    """
+    Preprocessed durumdaki belgeyi anlamsal cumle sinirlarinda chunk'lara boler
+    ve Qdrant company_corpus koleksiyonuna indexler.
+    """
+    record = doc_store.get_document(doc_id)
+    if not record:
+        raise HTTPException(status_code=404, detail=f"Belge bulunamadi: {doc_id}")
+
+    if record.status != "preprocessed":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Chunklama icin belgenin durumu 'preprocessed' olmalidir (su anki durum: '{record.status}').",
+        )
+
+    preprocessed_text = doc_store.get_preprocessed_text(doc_id)
+    if not preprocessed_text or not preprocessed_text.strip():
+        raise HTTPException(
+            status_code=409,
+            detail="Preprocessed metin bulunamadi veya bos. Lutfen once belgeyi preprocess edin.",
+        )
+
+    doc_store.update_document(doc_id, status="chunking", error=None)
+    background_tasks.add_task(_chunk_and_index, doc_id, record.document_id)
+
+    return {
+        "status": "ok",
+        "doc_id": doc_id,
+        "message": f"'{record.filename}' belgesi icin chunking ve indeksleme baslatildi.",
+    }
 
 
 @router.get("/documents/{doc_id}/chunks", summary="Belge chunk listesi", tags=["Documents"])
@@ -278,21 +379,20 @@ async def get_document_chunks(
     doc_id: str,
     limit: int = Query(default=50, ge=1, le=200, description="Sayfa basi chunk sayisi"),
     offset: int = Query(default=0, ge=0, description="Atlanacak chunk sayisi"),
-    _: None = Depends(verify_admin_key),
+    _: str = Depends(verify_admin_session),
 ):
     """
     Belgeye ait chunk'lari chunk_index siralamasiyla dondurur.
     SQLite'ta kayit yoksa (eski belgeler) Qdrant'tan lazy migration yapar.
-    Buyuk belgeler icin limit/offset sayfalama kullanin.
     """
     record = doc_store.get_document(doc_id)
     if not record:
         raise HTTPException(status_code=404, detail=f"Belge bulunamadi: {doc_id}")
 
-    # ── SQLite'tan cek ──────────────────────────────────────────────────────
+    # SQLite'tan cek
     _, sqlite_total = doc_store.get_chunks(doc_id, limit=1, offset=0)
 
-    # ── Lazy Migration: SQLite bos ama belge indexed ise Qdrant'tan cek ────
+    # Lazy Migration: SQLite bos ama belge indexed ise Qdrant'tan cek
     if sqlite_total == 0 and record.status == "indexed" and record.chunk_count > 0:
         log.info(
             f"[Chunks] doc_id={doc_id} — SQLite'ta chunk yok, "
@@ -302,7 +402,6 @@ async def get_document_chunks(
             collection_name = _get_company_collection()
             qdrant, _ = await run_in_threadpool(_get_qdrant_and_embedder)
             from qdrant_client.http import models as qm
-            # Qdrant'tan tum chunk'lari cek (scroll ile)
             all_points = []
             next_offset = None
             while True:
@@ -324,15 +423,35 @@ async def get_document_chunks(
                     break
 
             if all_points:
-                # chunk_idx'e gore sirala
                 all_points.sort(key=lambda p: p.payload.get("chunk_idx", 0))
                 chunk_texts = [p.payload.get("text", "") for p in all_points]
-                # SQLite'a yaz (lazy migration)
-                await run_in_threadpool(doc_store.save_chunks, doc_id, chunk_texts)
-                log.info(
-                    f"[Chunks] Lazy migration tamamlandi: doc_id={doc_id}, "
-                    f"{len(chunk_texts)} chunk SQLite'a yazildi"
-                )
+
+                # Ofsetleri yeniden hesapla: chunk metinlerini sırayla birleşik full_text'e
+                # karakter bazında map et. full_text mevcut değilse offsets=None ile kaydet.
+                full_text = doc_store.get_full_text(doc_id)
+                if full_text:
+                    offsets: list[tuple[int, int]] = []
+                    cursor = 0
+                    for ct in chunk_texts:
+                        idx = full_text.find(ct, cursor)
+                        if idx == -1:
+                            # Tam eşleşme yoksa (kırpılmış vb.) ham ofseti koru
+                            offsets.append((cursor, cursor + len(ct)))
+                        else:
+                            offsets.append((idx, idx + len(ct)))
+                            cursor = idx + len(ct)
+                    await run_in_threadpool(doc_store.save_chunks, doc_id, chunk_texts, offsets)
+                    log.info(
+                        f"[Chunks] Lazy migration tamamlandi (ofsetli): doc_id={doc_id}, "
+                        f"{len(chunk_texts)} chunk SQLite'a yazildi"
+                    )
+                else:
+                    # full_text yoksa ofset olmadan kaydet (rechunk/shift hata verir ama crash önlenir)
+                    await run_in_threadpool(doc_store.save_chunks, doc_id, chunk_texts)
+                    log.warning(
+                        f"[Chunks] Lazy migration: doc_id={doc_id} — full_text yok, "
+                        "ofset olmadan kaydedildi (rechunk/shift devre dışı)"
+                    )
             else:
                 log.warning(
                     f"[Chunks] doc_id={doc_id} — Qdrant'ta da chunk bulunamadi "
@@ -341,7 +460,6 @@ async def get_document_chunks(
         except Exception as e:
             log.warning(f"[Chunks] Lazy migration hatasi doc_id={doc_id}: {e}")
 
-    # ── Son veriyi SQLite'tan cek ────────────────────────────────────────────    # ---- Son veriyi SQLite'tan cek ----
     chunks, total = doc_store.get_chunks(doc_id, limit=limit, offset=offset)
     return {
         "doc_id": doc_id,
@@ -365,7 +483,7 @@ async def get_document_chunks(
     }
 
 
-# -- Boundary Shift --
+# ── Boundary Shift ────────────────────────────────────────────────────────────
 
 class BoundaryShiftRequest(BaseModel):
     boundary_index: int
@@ -376,43 +494,36 @@ class BoundaryShiftRequest(BaseModel):
 async def shift_chunk_boundary(
     doc_id: str,
     body: BoundaryShiftRequest,
-    _: None = Depends(verify_admin_key),
+    _: str = Depends(verify_admin_session),
 ):
     """
     Chunk[boundary_index] ile Chunk[boundary_index+1] arasindaki siniri yeni
     bir karakter ofseti ile kaydirip her iki chunk'i Qdrant'ta yeniden embed eder.
-    Sadece 2 embedding cagrisi yapar (O(1) maliyet).
     """
     record = doc_store.get_document(doc_id)
     if not record:
         raise HTTPException(status_code=404, detail=f"Belge bulunamadi: {doc_id}")
 
-    updated_n, updated_n1 = await run_in_threadpool(
-        shift_boundary, doc_id, body.boundary_index, body.new_offset
-    )
-
     try:
         collection_name = _get_company_collection()
         qdrant, embedder = await run_in_threadpool(_get_qdrant_and_embedder)
-        await run_in_threadpool(
-            index_single_chunk,
-            record.document_id, updated_n.chunk_index, updated_n.chunk_text,
-            embedder, qdrant, collection_name,
+        updated_n, updated_n1 = await run_in_threadpool(
+            execute_boundary_shift,
+            doc_id,
+            record.document_id,
+            body.boundary_index,
+            body.new_offset,
+            qdrant,
+            embedder,
+            collection_name,
         )
-        await run_in_threadpool(
-            index_single_chunk,
-            record.document_id, updated_n1.chunk_index, updated_n1.chunk_text,
-            embedder, qdrant, collection_name,
-        )
-        log.info(
-            f"[DocumentRoutes] Boundary shift Qdrant upsert tamamlandi: "
-            f"doc_id={doc_id}, chunks=[{updated_n.chunk_index}, {updated_n1.chunk_index}]"
-        )
+    except HTTPException:
+        raise
     except Exception as e:
-        log.error(f"[DocumentRoutes] Boundary shift Qdrant hatasi: {e}")
+        log.error(f"[DocumentRoutes] Boundary shift hatasi: {e}")
         raise HTTPException(
             status_code=500,
-            detail="Sinir SQLite'ta guncellendi ancak Qdrant embed hatasi: " + str(e),
+            detail="Boundary shift islemi sirasinda hata olustu: " + str(e),
         )
 
     return {
@@ -436,5 +547,68 @@ async def shift_chunk_boundary(
                 "end_char": updated_n1.end_char,
                 "manually_edited": updated_n1.manually_edited,
             },
+        ],
+    }
+
+
+# ── Rechunk to Count ──────────────────────────────────────────────────────────
+
+@router.post(
+    "/documents/{doc_id}/chunks/rechunk",
+    summary="Belgeyi hedef chunk sayisina gore yeniden bol",
+    tags=["Documents"],
+)
+async def rechunk_document(
+    doc_id: str,
+    target_count: int = Query(..., ge=1, le=500, description="Hedef chunk sayisi"),
+    force: bool = Query(default=False, description="Manuel duzenlemeleri zorla sil"),
+    _: str = Depends(verify_admin_session),
+):
+    """
+    Belgenin tüm chunk'larini siler ve full_text'i cumle sinirlarinda
+    yaklasik esit `target_count` parcaya yeniden boler.
+    """
+    record = doc_store.get_document(doc_id)
+    if not record:
+        raise HTTPException(status_code=404, detail=f"Belge bulunamadi: {doc_id}")
+
+    try:
+        collection_name = _get_company_collection()
+        qdrant, embedder = await run_in_threadpool(_get_qdrant_and_embedder)
+        new_chunks = await run_in_threadpool(
+            execute_rechunk,
+            doc_id,
+            record.document_id,
+            target_count,
+            force,
+            qdrant,
+            embedder,
+            collection_name,
+        )
+        clear_route_cache()
+    except HTTPException:
+        raise
+    except Exception as e:
+        log.error(f"[DocumentRoutes] Rechunk hatasi: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail="Rechunk islemi sirasinda hata olustu: " + str(e),
+        )
+
+    return {
+        "status": "ok",
+        "doc_id": doc_id,
+        "target_count": target_count,
+        "actual_count": len(new_chunks),
+        "chunks": [
+            {
+                "chunk_index": c.chunk_index,
+                "chunk_text": c.chunk_text,
+                "char_count": c.char_count,
+                "start_char": c.start_char,
+                "end_char": c.end_char,
+                "manually_edited": c.manually_edited,
+            }
+            for c in new_chunks
         ],
     }

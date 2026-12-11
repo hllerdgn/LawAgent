@@ -109,7 +109,7 @@ def _build_document_text(chunk: Dict, max_chars: int = 512) -> str:
     source_label_map = {
         "mevzuat": "Mevzuat",
         "yargitay": "Yargıtay İçtihadı",
-        "site_document": "Belge",
+        "company_document": "Şirket Belgesi",
     }
     source_label = source_label_map.get(source.lower(), source.capitalize())
 

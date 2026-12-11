@@ -19,9 +19,12 @@ torch
 # ── PDF İşleme ────────────────────────────────────────────────────────────────
 PyMuPDF
 
-# ── HTTP ──────────────────────────────────────────────────────────────────────
+# ── HTTP & Auth ───────────────────────────────────────────────────────────────
 requests
 python-multipart
+authlib
+python-jose[cryptography]
+itsdangerous
 
 # ── Scraping (Admin Pipeline) ─────────────────────────────────────────────────────
 # PDF parse: PyMuPDF (fitz) zaten üst satırda mevcut.

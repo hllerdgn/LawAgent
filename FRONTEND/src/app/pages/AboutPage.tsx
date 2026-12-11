@@ -89,14 +89,7 @@ export function AboutPage() {
               akıllı hukuki araştırma <em style={{ fontStyle: "normal", color: "var(--color-accent-2)" }}>asistanı</em>.
             </h2>
           </header>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "1fr 1fr",
-              gap: "var(--space-10)",
-              alignItems: "start",
-            }}
-          >
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-10 items-start">
             <p style={{ fontSize: "var(--text-md)", color: "var(--color-ink-2)", lineHeight: "var(--leading-body)" }}>
               geleneksel kelime bazlı arama motorları, hukuki soruların içerdiği bağlamı
               tam olarak kavrayamaz. lawagent, rag (retrieval-augmented generation)

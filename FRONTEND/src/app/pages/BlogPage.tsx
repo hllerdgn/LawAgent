@@ -166,12 +166,8 @@ export function BlogPage() {
                 style={{ textDecoration: "none", color: "inherit" }}
               >
                 <article
+                  className="flex flex-col md:grid md:grid-cols-[auto_1fr_auto] gap-3 md:gap-7 items-start md:items-center py-5 md:py-6"
                   style={{
-                    display: "grid",
-                    gridTemplateColumns: "auto 1fr auto",
-                    gap: "var(--space-7)",
-                    alignItems: "center",
-                    padding: "var(--space-6) 0",
                     borderBottom: "1px solid var(--color-rule-2)",
                     transition: "background 150ms ease",
                   }}
@@ -179,15 +175,17 @@ export function BlogPage() {
                   onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
                 >
                   {/* Category tag */}
-                  <span style={{
-                    fontFamily: "var(--font-label)",
-                    fontSize: "10px",
-                    letterSpacing: "0.10em",
-                    textTransform: "uppercase",
-                    color: "var(--color-accent)",
-                    whiteSpace: "nowrap",
-                    minWidth: "120px",
-                  }}>
+                  <span
+                    className="md:min-w-[120px]"
+                    style={{
+                      fontFamily: "var(--font-label)",
+                      fontSize: "10px",
+                      letterSpacing: "0.10em",
+                      textTransform: "uppercase",
+                      color: "var(--color-accent)",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
                     {post.category}
                   </span>
 
@@ -215,13 +213,12 @@ export function BlogPage() {
                   </div>
 
                   {/* Meta */}
-                  <div style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "flex-end",
-                    gap: "var(--space-2)",
-                    whiteSpace: "nowrap",
-                  }}>
+                  <div
+                    className="flex md:flex-col items-center md:items-end justify-between w-full md:w-auto gap-2 md:gap-1 mt-1 md:mt-0"
+                    style={{
+                      whiteSpace: "nowrap",
+                    }}
+                  >
                     <span style={{
                       fontFamily: "var(--font-label)",
                       fontSize: "10px",

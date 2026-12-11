@@ -318,3 +318,57 @@
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-xl, 16px);
 }
+
+/* -- Responsive Admin Fixes -- */
+
+.admin-table-wrapper {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.admin-table td {
+  max-width: 300px;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.admin-main {
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.admin-shell {
+  overflow-x: hidden;
+}
+
+@media (max-width: 768px) {
+  .admin-table td {
+    max-width: 160px;
+    font-size: 0.8125rem;
+  }
+  .admin-table th {
+    font-size: 10px;
+    padding: 0.65rem 0.85rem;
+  }
+  .admin-card {
+    border-radius: 12px;
+  }
+  .admin-input,
+  .admin-textarea,
+  .admin-select {
+    font-size: 1rem;
+  }
+}
+
+.admin-chunk-text {
+  overflow-wrap: break-word;
+  word-break: break-word;
+  white-space: pre-wrap;
+  max-width: 100%;
+}
+
+.admin-url-cell {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  max-width: 100%;
+}

@@ -2,6 +2,8 @@
   html {
     scroll-behavior: smooth;
     overflow-x: clip;
+    /* Tüm viewport genişliğinde yatay scroll önle */
+    max-width: 100%;
   }
 
   body {
@@ -12,39 +14,80 @@
     padding: 0;
     overflow-x: clip;
     -webkit-font-smoothing: antialiased;
+    /* Güvenli metin davranışı — yatay taşmayı önler */
+    overflow-wrap: break-word;
+    word-break: break-word;
+  }
+
+  /* Görseller, tablolar ve gömülü içerik taşmamalı */
+  img,
+  video,
+  canvas,
+  audio,
+  iframe,
+  embed,
+  object {
+    max-width: 100%;
+    height: auto;
+  }
+
+  /* Tablolar: yatay scroll gerekiyorsa wrapper içinde olacak */
+  table {
+    max-width: 100%;
   }
 
   h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-display, 'Playfair Display', Georgia, serif);
     font-style: normal; /* Typography purity: No italic headers */
     color: #0F172A;
+    /* Başlıkları dengeli kaydır, taşırmaz */
+    text-wrap: balance;
+    overflow-wrap: break-word;
   }
 
   h1 {
-    font-size: clamp(32px, 5vw, 54px);
+    font-size: clamp(1.75rem, 4.5vw, 3rem);
     font-weight: 700;
     line-height: 1.15;
     letter-spacing: -0.02em;
   }
 
   h2 {
-    font-size: clamp(26px, 3.5vw, 38px);
+    font-size: clamp(1.5rem, 3vw, 2.375rem);
     font-weight: 700;
     line-height: 1.25;
     letter-spacing: -0.015em;
   }
 
   h3 {
-    font-size: clamp(20px, 2.5vw, 26px);
+    font-size: clamp(1.25rem, 2vw, 1.625rem);
     font-weight: 600;
     line-height: 1.35;
   }
 
   p {
-    font-size: 16px;
+    font-size: clamp(0.9375rem, 1.5vw, 1.0625rem);
     font-weight: 400;
     line-height: 1.65;
     color: #475569;
+    overflow-wrap: break-word;
+  }
+
+  /* Linkler: URL'ler ve teknik stringler için anywhere kullan */
+  a {
+    overflow-wrap: anywhere;
+  }
+
+  /* Kod blokları: yatay scroll izni (sadece kendi konteynerinde) */
+  pre {
+    overflow-x: auto;
+    max-width: 100%;
+    white-space: pre;
+  }
+
+  code {
+    overflow-wrap: anywhere;
+    word-break: break-all;
   }
 
   .caption {
@@ -131,6 +174,19 @@
   transform: translateY(-4px);
   box-shadow: 0 20px 40px -15px rgba(15, 23, 42, 0.08), 0 8px 16px -8px rgba(217, 119, 6, 0.12);
   border-color: rgba(217, 119, 6, 0.3);
+}
+
+
+/* prefers-reduced-motion: tüm animasyonları/geçişleri kapat */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Custom Scrollbar */

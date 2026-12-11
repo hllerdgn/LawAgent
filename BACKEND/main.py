@@ -18,7 +18,7 @@ for _p in [_BACKEND_DIR, _SRC_DIR]:
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from config.settings import settings
+from src.config.settings import settings
 from core.logging import log
 from api.app import create_application
 
@@ -28,14 +28,18 @@ def main():
     parser.add_argument("--api", action="store_true", help="FastAPI sunucusunu başlat")
     parser.add_argument("--interactive", action="store_true", help="İnteraktif CLI modunda çalıştır")
     parser.add_argument("--port", type=int, default=None, help=f"Port (varsayılan: {settings.PORT})")
+    parser.add_argument("--reload", action="store_true", help="Geliştirme modunda otomatik yeniden başlatma (hot-reload)")
     args = parser.parse_args()
 
     if args.api:
         port = args.port or settings.PORT
-        log.info(f"FastAPI sunucusu başlatılıyor... (port={port})")
+        log.info(f"FastAPI sunucusu başlatılıyor... (port={port}, reload={args.reload})")
         import uvicorn
-        app = create_application()
-        uvicorn.run(app, host="0.0.0.0", port=port, log_level="info")
+        if args.reload:
+            uvicorn.run("api.app:create_application", factory=True, host="0.0.0.0", port=port, log_level="info", reload=True)
+        else:
+            app = create_application()
+            uvicorn.run(app, host="0.0.0.0", port=port, log_level="info")
 
     elif args.interactive:
         from src.generator import LegalGenerator

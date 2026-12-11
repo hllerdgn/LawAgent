@@ -91,52 +91,46 @@ async def test_ask_timeout_returns_408(client, mock_generator):
     mock_generator.generate.return_value = original
 
 
-# ── Admin endpoint'leri — Auth yokken 403 ────────────────────────────────────
+# ── Admin endpoint'leri — Session Cookie Doğrulama ───────────────────────────
 
-async def test_upload_without_admin_key_returns_403(client, monkeypatch):
-    """
-    ADMIN_API_KEY ayarlıyken X-Admin-Key header olmadan 403 dönmeli.
-    """
-    from config import settings as settings_module
-    monkeypatch.setattr(settings_module.settings, "ADMIN_API_KEY", "secret-key")
-
-    # httpx ile multipart/form-data gönderi
-    response = await client.post(
-        "/admin/documents",
-        files={"file": ("test.pdf", b"%PDF-1.4 test", "application/pdf")},
-    )
-    assert response.status_code == 403
-
-
-async def test_admin_stats_without_key_returns_403(client, monkeypatch):
-    """ADMIN_API_KEY ayarlıyken /admin/stats → 403."""
-    from config import settings as settings_module
-    monkeypatch.setattr(settings_module.settings, "ADMIN_API_KEY", "secret-key")
-
-    response = await client.get("/admin/stats")
-    assert response.status_code == 403
-
-
-async def test_admin_documents_list_without_key_returns_403(client, monkeypatch):
-    """/admin/documents → 403."""
-    from config import settings as settings_module
-    monkeypatch.setattr(settings_module.settings, "ADMIN_API_KEY", "secret-key")
-
+async def test_admin_documents_without_session_returns_401(client):
+    """admin_session cookie olmadan /admin/documents → 401."""
     response = await client.get("/admin/documents")
-    assert response.status_code == 403
+    assert response.status_code == 401
+    assert "Giriş yapılmamış" in response.json()["detail"]
 
 
-# ── Admin endpoint'leri — Doğru key ile 200 ──────────────────────────────────
+async def test_admin_stats_without_session_returns_401(client):
+    """admin_session cookie olmadan /admin/stats → 401."""
+    response = await client.get("/admin/stats")
+    assert response.status_code == 401
 
-async def test_admin_documents_list_with_valid_key(client, monkeypatch):
-    """Doğru X-Admin-Key ile /admin/documents → 200."""
-    from config import settings as settings_module
-    monkeypatch.setattr(settings_module.settings, "ADMIN_API_KEY", "test-secret")
 
-    response = await client.get(
-        "/admin/documents",
-        headers={"X-Admin-Key": "test-secret"},
-    )
+async def test_admin_with_unauthorized_email_returns_401(client, monkeypatch):
+    """Yetkisiz e-posta ile oluşturulan token → 401."""
+    from src.config import settings as settings_module
+    from src.admin.google_auth import create_session_token
+
+    monkeypatch.setattr(settings_module.settings, "ADMIN_EMAIL", "authorized@lawagent.com")
+    fake_token = create_session_token("hacker@gmail.com")
+
+    client.cookies.set("admin_session", fake_token)
+    response = await client.get("/admin/documents")
+    assert response.status_code == 401
+    assert "Geçersiz oturum" in response.json()["detail"]
+
+
+async def test_admin_documents_list_with_valid_session(client, monkeypatch):
+    """ADMIN_EMAIL ile eşleşen geçerli session cookie ile /admin/documents → 200."""
+    from src.config import settings as settings_module
+    from src.admin.google_auth import create_session_token
+
+    admin_email = "superadmin@lawagent.com"
+    monkeypatch.setattr(settings_module.settings, "ADMIN_EMAIL", admin_email)
+    valid_token = create_session_token(admin_email)
+
+    client.cookies.set("admin_session", valid_token)
+    response = await client.get("/admin/documents")
     assert response.status_code == 200
     assert "documents" in response.json()
 
@@ -147,3 +141,66 @@ async def test_metrics_endpoint(client):
     response = await client.get("/metrics")
     assert response.status_code == 200
     assert "lawagent_sessions_total" in response.text
+
+
+# ── Secret Separation Test ───────────────────────────────────────────────────
+
+async def test_secrets_are_separated_and_valid():
+    """SESSION_SECRET ve JWT_SECRET birbirinden ayrı ve güvenli olmalı."""
+    from src.config.settings import settings
+    assert settings.JWT_SECRET, "JWT_SECRET boş olamaz"
+    assert settings.SESSION_SECRET, "SESSION_SECRET boş olamaz"
+    assert settings.JWT_SECRET != settings.SESSION_SECRET, "JWT_SECRET ve SESSION_SECRET aynı olamaz!"
+    assert len(settings.JWT_SECRET) >= 32, "JWT_SECRET en az 32 karakter olmalı"
+    assert len(settings.SESSION_SECRET) >= 32, "SESSION_SECRET en az 32 karakter olmalı"
+
+
+# ── POST /admin/auth/logout ───────────────────────────────────────────────────
+
+async def test_rag_config_rejects_out_of_range_and_unknown_model(client, monkeypatch):
+    from src.config import settings as settings_module
+    from src.admin.google_auth import create_session_token
+
+    admin_email = "superadmin@lawagent.com"
+    monkeypatch.setattr(settings_module.settings, "ADMIN_EMAIL", admin_email)
+    client.cookies.set("admin_session", create_session_token(admin_email))
+
+    too_big = await client.patch("/admin/rag/config", json={"default_ask_k": 10000})
+    assert too_big.status_code == 422
+
+    hot = await client.patch("/admin/rag/config", json={"llm_temperature": 2.5})
+    assert hot.status_code == 422
+
+    bad_model = await client.patch("/admin/rag/config", json={"groq_model": "not-a-real-model"})
+    assert bad_model.status_code == 422
+
+
+async def test_contact_submit_is_public_not_under_admin(client):
+    response = await client.post("/admin/contact/submit", json={
+        "name": "Test",
+        "email": "a@b.com",
+        "subject": "Konu",
+        "message": "Bu mesaj on bes karakterden uzun.",
+    })
+    assert response.status_code in (404, 401, 405)
+
+    honeypot = await client.post("/contact/submit", json={
+        "name": "Test",
+        "email": "a@b.com",
+        "subject": "Konu",
+        "message": "Bu mesaj on bes karakterden uzun.",
+        "website": "http://spam.example",
+    })
+    assert honeypot.status_code == 200
+    assert "id" not in honeypot.json()
+
+
+async def test_admin_logout_clears_cookie(client):
+    """Logout isteği admin_session çerezini silmelidir."""
+    response = await client.post("/admin/auth/logout")
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}
+    # Set-Cookie başlığında admin_session'ın silindiğini veya max-age=0/boş olduğunu kontrol et
+    set_cookie_headers = response.headers.get_list("set-cookie")
+    assert any("admin_session" in h for h in set_cookie_headers)
+

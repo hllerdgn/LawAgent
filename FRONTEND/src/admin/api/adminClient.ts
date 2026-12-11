@@ -1,17 +1,12 @@
 // src/admin/api/adminClient.ts
 // Tüm admin API isteklerinin tek çıkış noktası.
-// sessionStorage'dan 'adminKey' okuyup X-Admin-Key header'ına ekler.
+// Google OAuth ve httpOnly 'admin_session' cookie kullanır.
+// Her istek credentials: 'include' ile cookie'yi backend'e taşır.
 // 401 gelirse login sayfasına yönlendirir.
 
-const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:7860';
-const SESSION_KEY = 'adminKey'; // AdminLogin.tsx ile birebir aynı key adı
-
-function getKey(): string {
-  return sessionStorage.getItem(SESSION_KEY) ?? '';
-}
+export const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:7860';
 
 function redirectToLogin() {
-  sessionStorage.removeItem(SESSION_KEY);
   window.location.href = '/admin';
 }
 
@@ -23,11 +18,9 @@ export async function adminFetch<T>(
   path: string,
   options: RequestOptions = {}
 ): Promise<T> {
-  const key = getKey();
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
 
   const headers: Record<string, string> = {
-    'X-Admin-Key': key,
     ...(options.headers ?? {}),
   };
 
@@ -37,6 +30,7 @@ export async function adminFetch<T>(
 
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
+    credentials: 'include', // httpOnly admin_session cookie'sini otomatik gönder
     headers,
   });
 
@@ -59,14 +53,40 @@ export async function adminFetch<T>(
 
 // ── Auth yardımcıları ─────────────────────────────────────────────────────────
 
-export function saveAdminKey(key: string): void {
-  sessionStorage.setItem(SESSION_KEY, key);
+export async function logoutAdmin(): Promise<void> {
+  try {
+    await fetch(`${API_BASE}/admin/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+  } catch (e) {
+    console.error('Logout hatası:', e);
+  } finally {
+    redirectToLogin();
+  }
 }
 
+export async function checkAdminSession(): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/admin/auth/me`, {
+      credentials: 'include',
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+// Geriye dönük uyumluluk için alias'lar
 export function clearAdminKey(): void {
-  sessionStorage.removeItem(SESSION_KEY);
+  logoutAdmin();
+}
+
+export function saveAdminKey(_key: string): void {
+  // OAuth'a geçildiği için artık API key saklanmaz
 }
 
 export function hasAdminKey(): boolean {
-  return !!sessionStorage.getItem(SESSION_KEY);
+  // Session cookie httpOnly olduğu için JS okuyamaz; varsayılan izin verilir, 401 gelirse yönlendirilir
+  return true;
 }
