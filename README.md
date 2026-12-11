@@ -1,375 +1,289 @@
+# ⚖️ LawAgent AI — Türk Hukuku RAG Sistemi
+
+# ⚖️ LawAgent AI — Türk Hukuku Hibrit RAG & Hukuk Asistanı Sistemi
+
+> Türk Borçlar Kanunu (TBK), Türk Ticaret Kanunu (TTK), Tüketicinin Korunması Hakkında Kanun (TKHK) ve Yargıtay emsal kararlarını kapsayan, yapay zeka destekli akıllı hukuk asistanı projesidir.
+
 <div align="center">
 
-# ⚖️ LawAgent AI
+[![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.111+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![React](https://img.shields.io/badge/React-18.3-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
+[![Vite](https://img.shields.io/badge/Vite-6.4-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-v4.1-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
+[![Qdrant](https://img.shields.io/badge/Qdrant-Vector_DB-DC2626?style=for-the-badge&logo=qdrant&logoColor=white)](https://qdrant.tech/)
+[![Groq](https://img.shields.io/badge/Groq-LLaMA--3.3--70B-F05A28?style=for-the-badge&logo=fastapi&logoColor=white)](https://groq.com/)
+[![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
+[![License](https://img.shields.io/badge/Proje-Bitirme_Tezi-purple?style=for-the-badge)](assets/docs/)
 
-### Türk Hukuku için Hibrit RAG & Deterministik Atıf Sistemi
+<p align="center">
+  <b>Türk Borçlar Kanunu (TBK), Türk Ticaret Kanunu (TTK), Tüketicinin Korunması Hakkında Kanun (TKHK) ve Yargıtay Emsal Kararları</b> üzerinde sıfır halüsinasyon, kaynak doğrulamalı ve deterministik yanıtlar üreten yeni nesil <b>Hibrit Retrieval-Augmented Generation (RAG)</b> sistemi.
+</p>
 
-_Türk Borçlar Kanunu · Türk Ticaret Kanunu · Tüketici Koruma Kanunu · Yargıtay Emsal Kararları_
-
-<br/>
-
-[![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-v0.111+-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![React](https://img.shields.io/badge/React-18.3-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
-[![Vite](https://img.shields.io/badge/Vite-6.4-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vitejs.dev/)
-[![TailwindCSS](https://img.shields.io/badge/Tailwind_CSS-v4.1-38B2AC?style=flat-square&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
-[![Qdrant](https://img.shields.io/badge/Qdrant-Vector_DB-DC2626?style=flat-square)](https://qdrant.tech/)
-[![Groq](https://img.shields.io/badge/Groq-LLaMA_3.3_70B-F05A28?style=flat-square)](https://groq.com/)
-[![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat-square&logo=docker&logoColor=white)](https://www.docker.com/)
-[![CI](https://img.shields.io/github/actions/workflow/status/hllerdgn/Bitirme-projesi/ci.yml?style=flat-square&label=CI&logo=github-actions)](/.github/workflows/ci.yml)
-[![Keep-Alive](https://img.shields.io/badge/HF_Space-Keep--Alive-FFD21E?style=flat-square&logo=huggingface&logoColor=black)](https://hllerdgn-lawagent-backend.hf.space/health)
-[![License](https://img.shields.io/badge/Lisans-Bitirme_Tezi-7C3AED?style=flat-square)](assets/docs/)
-
-<br/>
-
-[📐 Mimari](#-sistem-mimarisi) · [📸 Ekranlar](#-arayüz-görselleri) · [🚀 Kurulum](#-hızlı-başlangıç) · [📡 API](#-api-referansı) · [🧪 Test](#-test--ci) · [📦 Dizin](#-proje-dizin-yapısı)
+[Özellikler](#-öne-çıkan-yetenekler) •
+[Mimari](#-sistem-mimarisi) •
+[Ekran Görüntüleri](#-arayüz-ve-görseller) •
+[Hızlı Başlangıç](#-hızlı-başlangıç) •
+[API ve Uç Noktalar](#-api-ve-uç-noktalar) •
+[Proje Yapısı](#-proje-dizin-yapısı)
 
 </div>
 
 ---
 
+## 🏛️ Mimari ve Bileşenler
+
 ## 📌 Proje Özeti
 
-**LawAgent AI**, Türk hukuk mevzuatı üzerinde yüksek hassasiyetli arama ve yanıt üretimi gerçekleştiren uçtan uca bir yapay zeka platformudur. Geleneksel büyük dil modellerinin temel sorunları olan **hukuki halüsinasyon**, **kaynak uydurma** ve **güncel bilgi eksikliği** problemlerine karşı çok katmanlı bir güvenlik mimarisi sunar.
+Proje iki ana katmandan oluşmaktadır:
+**LawAgent AI**, Türk hukuk literatüründeki karmaşık mevzuat maddeleri ve yüksek yargı içtihatları üzerinde yüksek doğrulukla sorgulama yapılabilmesi amacıyla geliştirilmiş uçtan uca bir yapay zeka platformudur.
 
-Sistem; Türkçe'ye özgü Dense Embedding (Mürşit), BM25+ Sparse arama, yoğunluk duyarlı hibrit füzyon, Cross-Encoder yeniden sıralama ve deterministik atıf doğrulama zincirini tek bir tutarlı RAG pipeline'ında birleştirmektedir.
+1. **BACKEND (FastAPI & Hibrit RAG):**
+   - **Retriever:** Mürşit-Base-TR-Retrieval (Dense Vektör) + BM25+ (Sparse Keyword) + Density-Aware Hybrid Fusion.
+   - **Reranker:** Cross-Encoder (BAAI/bge-reranker-base) ile yüksek hassasiyetli yeniden sıralama.
+   - **Generator:** Llama-3.3-70b (Groq API) ile deterministik [K1], [K2] atıflı hukuki yanıt üretimi.
+   - **Legal Intent:** Sıfır gecikmeli hukuki niyet, sıfat ve kavram türü (Hak/Yükümlülük/Sorumluluk/Yetki) analiz motoru.
+   - **Citation Engine:** Üretilen yanıtları kaynak maddelerle deterministik olarak doğrulayan ve filtreleyen atıf motoru.
+     Geleneksel LLM'lerin karşılaştığı **hukuki halüsinasyon**, **kaynak uydurma** ve **güncel olmayan bilgi** problemlerini aşmak için geliştirilen mimari; çok aşamalı arama (_Dense + Sparse_), yoğunluk duyarlı hibrit füzyon (_Density-Aware Hybrid Fusion_), _Cross-Encoder Reranking_ ve _Deterministik Atıf Doğrulama Motoru_ içerir.
 
-> **Akademik Bağlam:** Bu sistem Bilgisayar Mühendisliği Lisans **Bitirme Tezi** kapsamında TÜBİTAK araştırma metodolojisi standartlarına uygun olarak Halil Erdoğan (427623) tarafından geliştirilmiştir.
+2. **FRONTEND (React 18 & Vite & Tailwind v4):**
+   - Çoklu tema motoru (Hallmark Design System: Lumen, Cobalt, Carnival, Grid, Hum), interaktif sohbet arayüzü ve yönetici paneli.
+     Bu çalışma, **Bilgisayar Mühendisliği Lisans Bitirme Tezi** kapsamında akademik metodoloji ve TÜBİTAK proje standartları gözetilerek hayata geçirilmiştir.
 
 ---
 
-## ✨ Temel Yetenekler
+## 🌟 Öne Çıkan Yetenekler
 
-| Yetenek                              | Açıklama                                                             |
-| ------------------------------------ | -------------------------------------------------------------------- |
-| 🔍 **Hibrit Arama**                  | Dense (Mürşit) + Sparse (BM25+) + Density-Aware Alpha Füzyon         |
-| 🧠 **Cross-Encoder Reranker**        | `BAAI/bge-reranker-base` ile çok dilli yeniden sıralama              |
-| ⚡ **Sıfır Gecikmeli Niyet Tespiti** | LLM çağrısı olmadan `< 1ms`'de alan, rol, kavram sınıflandırması     |
-| 🛡️ **Deterministik Atıf Motoru**     | `[K1]`, `[K2]` etiketleriyle kaynak bağlama ve uydurma engelleme     |
-| 🚨 **Kapsam Koruyucusu**             | Vergi/ceza/aile hukuku gibi kapsam dışı sorguları filtreler          |
-| 🌊 **SSE Token Akışı**               | `POST /ask/stream` ile canlı token-by-token yanıt üretimi            |
-| 📋 **Admin CMS Paneli**              | Mevzuat yükleme, chunk inceleme, RAG parametre tuning, blog yönetimi |
-| 🎨 **5 Tema Sistemi**                | Hallmark Design: Lumen, Cobalt, Carnival, Grid, Hum                  |
-| 🔄 **Model Fallback Zinciri**        | Llama-3.3-70B → GPT-OSS-120B → Qwen3 → Groq Compound zinciri         |
-| 🩺 **7/24 Uptime Guard**             | GitHub Actions ile her 25 dk'da HF Space health check                |
+### 🔍 1. Gelişmiş Hibrit Retrieval & Reranker
+
+- **Dense Vector Search:** Türkçe hukuki metinler için optimize edilmiş `Mürşit-Base-TR-Retrieval` modeli ve `Qdrant` vektör veritabanı.
+- **Sparse Lexical Search:** Türkçeye özgü morfolojik temizleme ve normalizasyon uygulayan
+  optimize **BM25+** algoritması.
+- **Density-Aware Fusion (Dinamik Alpha):** Sorgunun hukuki terim yoğunluğuna göre leksikal ve semantik arama ağırlıklarını gerçek zamanlı dengeler.
+- **Cross-Encoder Reranker:** Geri getirilen aday chunk'ları `BAAI/bge-reranker-base` modeli ile yeniden sıralayarak en yüksek alaka düzeyini yakalar.
+
+### 🛡️ 2. Hukuki Niyet ve Halüsinasyon Kontrolü
+
+- **Zero-Latency Intent Engine (<1ms):** LLM gecikmesi olmadan sorgudan hukuki alan (_TBK, TTK, TKHK_), hukuki rol (_kiracı, alacaklı, tüketici, işçi vb._) ve kavram türünü (_hak, yükümlülük, yetki, sorumluluk_) analiz eder.
+- **Kapsam Koruyucusu (Scope Checker):** Hukuk dışı veya kapsam dışı sorguları ön filtreleme ile tespit ederek kaynak tüketimini önler.
+- **Deterministik Citation Engine:** LLM yanıtında geçen `[K1]`, `[K2]` atıflarını sadece fiilen alıntılanan mevzuat maddeleriyle doğrular; kaynağı olmayan atıfları yanıttan ayıklar.
+
+### ⚡ 3. Çoklu Çalışma Modu ve Streaming (SSE)
+
+- **FastAPI REST API & SSE:** `POST /ask/stream` uç noktası üzerinden Server-Sent Events ile token-by-token akıcı yanıt ve tamamlandığında JSON meta veri aktarımı.
+- **Interaktif CLI Modu:** Terminal üzerinden doğrudan arama ve test imkanı sağlayan bağımsız CLI arayüzü (`python main.py --interactive`).
+
+### 🎨 4. Kurumsal Web Arayüzü & Yönetim Portalı
+
+- **Hallmark Design System:** 5 farklı tasarım teması (_Lumen, Cobalt, Carnival, Grid, Hum_) arasında tek tıkla geçiş imkanı sağlayan `ThemeProvider`.
+- **Yönetici Paneli (Admin Portal):**
+  - Web scraping ve veri kazıma işleri yönetimi (`ScrapeDashboard`).
+  - Sanallaştırılmış mevzuat chunk inceleme ve `DiffPreview` karşılaştırma motoru (`react-window`).
+  - Dinamik RAG hiperparametre yapılandırma paneli (k, alpha, sıcaklık, reranker eşiği).
+  - Blog, Hizmet Alanları ve İletişim Mesajları içerik yönetim sistemi (CMS).
 
 ---
 
 ## 🏛️ Sistem Mimarisi
 
+Aşağıdaki görsel ve akış şeması, kullanıcı sorgusunun arayüzden çıkıp çok aşamalı RAG hattından geçerek doğrulanmış yanıt ve token metrikleri olarak dönmesine kadar olan mimariyi özetlemektedir:
+
+![LawAgent AI Sistem Mimarisi](assets/images/lawagent_architecture.svg)
+
 ```mermaid
 flowchart TD
-    U([👤 Kullanıcı]) -->|Hukuki Soru| FE[React 18 Frontend\nVite + Tailwind v4]
-    FE -->|POST /ask veya /ask/stream| API
+    User([👤 Kullanıcı / İstemci]) -->|Soru Girişi / Web UI & CLI| Scope{Kapsam ve Niyet Analizi\nLegal Intent Engine}
 
-    subgraph API ["⚙️ FastAPI Katmanı (api/app.py — v6.0)"]
-        API[FastAPI\nSessionMiddleware\nCORS + Sentry] --> SC
+    subgraph PRE_PROCESSING ["Ön İşleme & Güvenlik"]
+        Scope -->|Kapsam Dışı| Reject[Nazik Reddetme Yanıtı]
+        Scope -->|Kapsam İçi| Intent[Alan, Rol ve Kavram Analizi\nTBK/TTK/TKHK]
     end
 
-    subgraph PRE ["🔎 Ön İşleme (src/)"]
-        SC{ScopeChecker\nKapsam Denetimi} -->|Kapsam Dışı| R[Nazik Red Yanıtı]
-        SC -->|Kapsam İçi| LI[LegalIntent Engine\nDomain · Rol · Kavram · Niyet\n< 1ms · Sıfır LLM]
-        LI --> QP[QueryProcessor\nSorgu Genişletme\nTerimi Normalize]
+    subgraph RETRIEVAL ["Hibrit Arama & Yeniden Sıralama"]
+        Intent --> Dense[Mürşit Dense Retriever\nQdrant Vector DB]
+        Intent --> Sparse[Türkçe BM25+ Sparse\nLexical Search]
+        Dense & Sparse --> Fusion[Density-Aware Hybrid Fusion\nDinamik Alpha Ağırlıklandırma]
+        Fusion --> Rerank[Cross-Encoder Reranker\nBAAI/bge-reranker-base]
     end
 
-    subgraph RET ["🔍 Hibrit Retrieval (src/retriever.py)"]
-        QP --> DV[Dense Retrieval\nnewmindai/Mursit-Base-TR\nQdrant Cosine · TOP_K=200]
-        QP --> BM[Sparse BM25+\nk1=1.6 b=0.68 delta=1.0\nTürkçe Morfoloji]
-        DV & BM --> DAF[Density-Aware\nHybrid Fusion\nα default=0.68\ndinamik boosting]
-        DAF --> CE[Cross-Encoder Reranker\nBAAI/bge-reranker-base\ntop_k=30 · lazy load]
+    subgraph GENERATION ["Üretim & Doğrulama"]
+        Rerank --> ContextBuilder[Yapılandırılmış XML Bağlamı\n[K1], [K2] Etiketleme]
+        ContextBuilder --> LLM[Llama-3.3-70B\nGroq LPU Hızlandırma]
+        LLM --> StreamSSE[Token-by-Token SSE Stream]
+        LLM --> CitationGuard[Citation Engine\nDeterministik Atıf Doğrulama]
     end
 
-    subgraph GEN ["💡 Üretim Katmanı (src/generator.py)"]
-        CE --> CB[CitationEngine\nbuild_grounded_context\nXML K1·K2 Etiketleme]
-        CB --> LLM[Groq LPU\nLlama-3.3-70B\nT=0.1 · max_tokens=2500]
-        LLM --> CV[CitationEngine\nvalidate_and_extract\nHalüsinasyon Engel]
-    end
-
-    CV -->|Doğrulanmış JSON| SSE[SSE Stream\n/ask/stream]
-    CV -->|Tek Yanıt| SYNC[Sync Response\n/ask]
-    SSE & SYNC --> FE
-    FE --> U
+    CitationGuard --> VerifiedResponse[Doğrulanmış Kaynaklar &\nHalüsinasyonsuz Nihai Yanıt]
+    VerifiedResponse --> User
 ```
 
 ---
 
-## 🔬 RAG Pipeline Teknik Detayları
+## 📸 Arayüz ve Görseller
 
-### 1 · Dense Retrieval — Mürşit Embedder
+|                 Ana Sayfa & Hero Karşılama                 |                      Hukuk Alanları ve Modüller                      |
+| :--------------------------------------------------------: | :------------------------------------------------------------------: |
+| ![Ana Sayfa Hero](assets/screenshots/01_anasayfa_hero.png) | ![Hukuk Alanları](assets/screenshots/03_anasayfa_hukuk_alanlari.png) |
 
-```
-Model  : newmindai/Mursit-Base-TR-Retrieval
-DB     : Qdrant (Cosine Similarity)
-Koleksiyon : lawagent_mursit   (mevzuat)
-            company_corpus     (büro dokümanları)
-            site_corpus        (web içerikleri)
-TOP_K_DENSE : 200
-HyDE Weight : 0.80 (Hypothetical Document Embedding)
-```
+|                Sohbet ve Hukuki Asistan Görünümü                 |              Metrikler ve Başarı Göstergeleri              |
+| :--------------------------------------------------------------: | :--------------------------------------------------------: |
+| ![Chatbot Ekranı](assets/images/lawagent_chatbot_screenshot.png) | ![Metrikler](assets/screenshots/02_anasayfa_metrikler.png) |
 
-### 2 · Sparse Retrieval — BM25+
-
-Türkçe hukuki metinlere özel ayarlarla konfigüre edilmiş BM25+ implementasyonu:
-
-```
-k1 = 1.6   (terim frekansı doyum noktası)
-b  = 0.68  (belge uzunluğu normalize ağırlığı)
-δ  = 1.0   (BM25+ alt sınır sabiti)
-TOP_K_BM25 : 200
-```
-
-Özel preprocessor: noktalama temizleme, Türkçe büyük/küçük harf ve morfoloji normalizasyonu.
-
-### 3 · Density-Aware Hybrid Fusion
-
-Sorgunun hukuki terim yoğunluğu ölçülür ve füzyon katsayısı (α) dinamik ayarlanır:
-
-```
-ALPHA_DEFAULT      = 0.68   (genel dengeli mod)
-ALPHA_EXACT        = 0.45   (madde numarası varsa → BM25'e ağırlık)
-ALPHA_SEMANTIC     = 0.72   (soyut soru → Dense'e ağırlık)
-SAME_LAW_BOOST     = 0.10   (aynı kanundan çok sonuç gelirse çeşitlilik)
-DIVERSITY_PENALTY  = 0.05
-BOOST_MADDE        = 35.0   (madde numarası eşleşmesine güçlü boost)
-BOOST_ICTIHAT      = 6.0    (Yargıtay kararı eşleşmesi)
-```
-
-### 4 · Cross-Encoder Reranker
-
-```
-Birincil  : BAAI/bge-reranker-base  (~270 MB, çok dilli, Türkçe-uyumlu)
-Fallback  : cross-encoder/ms-marco-MiniLM-L-6-v2  (~90 MB)
-RERANKER_TOP_K         = 30
-RERANKER_MAX_DOC_CHARS = 512
-Yükleme   : Lazy — ilk istekte yüklenir, bellek tasarrufu sağlar
-```
-
-### 5 · Deterministik Citation Engine
-
-```
-Girdi   : retrieval chunk listesi
-İşlem 1 : build_grounded_context() → XML <HUKUKI_KAYNAKLAR> bloğu, [K1]...[Kn] etiket ataması
-İşlem 2 : validate_and_extract_citations() → LLM yanıtındaki etiketleri doğrulama
-Çıktı   : Yalnızca metinde gerçekten atıfta bulunulan kaynaklar sources[] dizisine eklenir
-Güvence : Kaynak uydurma → engellendi · Mükerrer atıf → temizlendi
-```
-
----
-
-## 📸 Arayüz Görselleri
-
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="assets/screenshots/01_anasayfa_hero.png" alt="Ana Sayfa Hero" width="100%"/>
-      <sub><b>🏠 Ana Sayfa – Hero Bölümü</b></sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="assets/screenshots/02_anasayfa_metrikler.png" alt="Metrikler" width="100%"/>
-      <sub><b>📊 Başarı Metrikleri ve Sistem Bilgileri</b></sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="assets/screenshots/03_anasayfa_hukuk_alanlari.png" alt="Hukuk Alanları" width="100%"/>
-      <sub><b>⚖️ Kapsanan Hukuk Alanları</b></sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="assets/images/lawagent_chatbot_screenshot.png" alt="Chatbot Arayüzü" width="100%"/>
-      <sub><b>💬 Hukuki Sohbet ve Atıf Görünümü</b></sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="assets/screenshots/08_uygulama_alanlari.png" alt="Uygulama Alanları" width="100%"/>
-      <sub><b>🔍 Uygulama Alanları ve Modüller</b></sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="assets/screenshots/09_hakkinda.png" alt="Hakkında" width="100%"/>
-      <sub><b>ℹ️ Proje Hakkında</b></sub>
-    </td>
-  </tr>
-</table>
-
-|                       Tam Sayfa Görünümü                       |
-| :------------------------------------------------------------: |
-| ![Tam Görünüm](assets/screenshots/04_anasayfa_tam_gorunum.png) |
+|                         Uygulama Alanları                         |                   Akademik Poster Özeti                   |
+| :---------------------------------------------------------------: | :-------------------------------------------------------: |
+| ![Uygulama Alanları](assets/screenshots/08_uygulama_alanlari.png) | ![Poster Özeti](assets/images/poster_preview_with_qr.png) |
 
 ---
 
 ## 🚀 Hızlı Başlangıç
 
-### Ön Koşullar
+### 1. Ön Koşullar
 
-| Gereksinim               | Minimum Sürüm         | Notlar                                                       |
-| ------------------------ | --------------------- | ------------------------------------------------------------ |
-| **Python**               | 3.10+ (3.11 önerilen) | `python --version` ile kontrol edin                          |
-| **Node.js**              | 18.x veya 20.x        | `node --version` ile kontrol edin                            |
-| **Groq API Anahtarı**    | —                     | [console.groq.com](https://console.groq.com) — Ücretsiz      |
-| **Qdrant**               | —                     | Docker (yerel) veya [Qdrant Cloud](https://cloud.qdrant.io/) |
-| **Docker** _(opsiyonel)_ | 24+                   | Tek komutla çalıştırma için                                  |
+- **Python 3.10+**
+- **Node.js 18+**
+- **Groq API Anahtarı:** [console.groq.com](https://console.groq.com) üzerinden temin edilebilir.
+- **Qdrant Vektör Veritabanı:** Yerel Docker veya Qdrant Cloud.
+- **Python:** 3.10 veya 3.11
+- **Node.js:** 18.x veya 20.x
+- **Groq API Anahtarı:** [Groq Console](https://console.groq.com) üzerinden ücretsiz temin edilebilir.
+- **Qdrant (Opsiyonel):** Yerel Docker konteyneri veya Qdrant Cloud. _(Yerel modda embedded disk depolama desteklenir)._
 
 ---
 
-### Seçenek A: Manuel Kurulum (Yerel Geliştirme)
+### 2. Backend Kurulumu ve Başlatılması
 
-#### 1. Repoyu Klonlayın
+### 2. Ortam Değişkenlerinin Hazırlanması
 
-```bash
-git clone https://github.com/hllerdgn/Bitirme-projesi.git
-cd Bitirme-projesi
-```
-
-#### 2. Ortam Değişkenlerini Hazırlayın
+Kök dizinde veya `BACKEND/` altında bir `.env` dosyası oluşturun:
 
 ```bash
 cp .env.example .env
 ```
 
-`.env` dosyasını açıp aşağıdaki alanları doldurun:
+`.env` içeriğini düzenleyin:
 
 ```env
-# ── LLM ─────────────────────────────────────────────────────
-GROQ_API_KEY=gsk_xxxxxxxxxxxxxxxxxxxx          # Zorunlu
+# LLM Sağlayıcısı
+GROQ_API_KEY=gsk_your_groq_api_key_here
 
-# ── Vektör Veritabanı ────────────────────────────────────────
-# Docker Qdrant kullanıyorsanız:
+# Vektör Veritabanı (Docker kullanıyorsanız)
 QDRANT_URL=http://localhost:6333
-# Docker olmadan embedded storage için:
+# Docker olmadan yerel disk üzerinde çalıştırmak için:
 # QDRANT_STORAGE=./src/data/qdrant_storage
 
-# ── Sunucu ──────────────────────────────────────────────────
+# Sunucu ve Güvenlik
 ENV=development
 PORT=7860
-SESSION_SECRET=en-az-32-karakter-uzun-bir-secret
-
-# ── CORS ────────────────────────────────────────────────────
+SESSION_SECRET=lawagent-super-secret-key-min-32-chars
 ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
-FRONTEND_URL=http://localhost:5173
-
-# ── Admin (Opsiyonel) ────────────────────────────────────────
-ADMIN_EMAIL=admin@example.com
-JWT_SECRET=jwt-signing-secret-min-32-chars
-
-# ── Monitoring (Opsiyonel) ───────────────────────────────────
-SENTRY_DSN=                                    # Boş bırakılabilir
 ```
 
-#### 3. Backend'i Başlatın
+---
+
+### 3. Backend Kurulumu ve Çalıştırma
 
 ```bash
+# 1. Backend dizinine geçin
 cd BACKEND
 
-# Sanal ortam oluştur ve aktif et
+# 1. Sanal ortamı hazırlayın
+# 2. Python sanal ortamını oluşturun ve aktif edin
 python -m venv .venv
-
+# Windows: .venv\Scripts\activate
+# Linux/Mac: source .venv/bin/activate
 # Windows (PowerShell):
 .venv\Scripts\Activate.ps1
 # Linux / macOS:
 source .venv/bin/activate
 
-# Bağımlılıkları yükle
+# 2. Bağımlılıkları yükleyin
+# 3. Bağımlılıkları yükleyin
 pip install --upgrade pip
 pip install -r requirements.txt
 
-# API Sunucusunu başlat (varsayılan: http://localhost:7860)
+# 3. Ortam değişkenlerini ayarlayın
+cp .env.example .env
+# .env dosyasına GROQ_API_KEY ve varsa QDRANT_URL bilgilerinizi ekleyin.
+# 4. Sunucuyu Başlatın
+# Seçenek A: FastAPI API Sunucusu (Önerilen)
 python main.py --api --reload
 
-# VEYA interaktif CLI modunda test et:
+# 4. Sunucuyu başlatın
+python main.py --api
+# veya interaktif CLI modunda test etmek için:
+# Seçenek B: Terminal İnteraktif Soru-Cevap (Hızlı Test)
 python main.py --interactive
 ```
 
-> **Swagger UI:** `http://localhost:7860/docs` adresinden tüm API uç noktalarını interaktif olarak test edebilirsiniz.
-
-#### 4. Frontend'i Başlatın (Yeni Terminal)
-
-```bash
-cd FRONTEND
-npm install
-npm run dev
-# → http://localhost:5173
-```
+Backend varsayılan olarak `http://localhost:7860` üzerinde çalışır. Swagger API dokümantasyonuna `http://localhost:7860/docs` adresinden ulaşabilirsiniz.
 
 ---
 
-### Seçenek B: Docker Compose (Önerilen)
+### 3. Frontend Kurulumu ve Başlatılması
 
-Tek komutla FastAPI + Qdrant vektör veritabanını birlikte ayağa kaldırır:
+### 4. Frontend Kurulumu ve Çalıştırma
+
+Yeni bir terminal penceresinde:
+Yeni bir terminal sekmesi açın:
+
+```bash
+# 1. Frontend dizinine geçin
+cd FRONTEND
+
+# 1. Bağımlılıkları yükleyin
+# 2. Bağımlılıkları yükleyin
+npm install
+
+# 2. Geliştirme sunucusunu başlatın
+# 3. Geliştirme sunucusunu başlatın
+npm run dev
+```
+
+Arayüze `http://localhost:5173` adresinden erişebilirsiniz.
+Tarayıcınızda `http://localhost:5173` adresine giderek arayüzü kullanabilirsiniz.
+
+---
+
+### 5. Docker ile Tek Komutla Çalıştırma
+
+Docker ve Docker Compose kullanarak tüm sistemi saniyeler içinde ayağa kaldırabilirsiniz:
 
 ```bash
 cd BACKEND
-
-# .env dosyasını hazırladıktan sonra:
 docker-compose up -d --build
-
-# Yalnızca API (Qdrant Cloud kullanıyorsanız):
-docker-compose up api -d
-```
-
-| Servis            | Port            | Açıklama           |
-| ----------------- | --------------- | ------------------ |
-| `lawagent_api`    | `8000`          | FastAPI REST API   |
-| `lawagent_qdrant` | `6333` / `6334` | Qdrant REST / gRPC |
-
-```bash
-# Sağlık kontrolü:
-curl http://localhost:8000/health
-
-# Logları izleyin:
-docker-compose logs -f api
 ```
 
 ---
 
-### Seçenek C: Hugging Face Spaces
+## 📡 API ve Uç Noktalar
 
-Backend `python:3.11-slim` Docker imajıyla HF Spaces üzerinde çalışır. GitHub Actions `keep-alive.yml` iş akışı her 25 dakikada bir `/health` uç noktasını ping'leyerek cold-start uykusunu önler:
+| Metot  | Uç Nokta                  | Açıklama                                                       |
+| :----- | :------------------------ | :------------------------------------------------------------- |
+| `GET`  | `/health`                 | Sunucu sağlık durumu ve versiyon kontrolü                      |
+| `POST` | `/ask`                    | Tek seferlik senkron hukuki soru yanıtlama                     |
+| `POST` | `/ask/stream`             | Server-Sent Events (SSE) ile token akışlı canlı yanıt          |
+| `POST` | `/admin/auth/login`       | Yönetici oturum açma (OAuth / Local)                           |
+| `GET`  | `/admin/documents`        | İndekslenmiş mevzuat ve belge listesi                          |
+| `POST` | `/admin/documents/upload` | Yeni mevzuat veya büro dokümanı yükleme & embedding            |
+| `GET`  | `/admin/rag/config`       | Aktif RAG parametrelerini okuma                                |
+| `PUT`  | `/admin/rag/config`       | RAG parametrelerini (k, alpha, temperature) dinamik güncelleme |
 
-```
-Canlı Demo: https://hllerdgn-lawagent-backend.hf.space/health
-```
-
----
-
-## 📡 API Referansı
-
-### Temel Uç Noktalar
-
-| Metot    | Uç Nokta                        | Açıklama                                    |
-| -------- | ------------------------------- | ------------------------------------------- |
-| `GET`    | `/health`                       | Sunucu durumu, versiyon ve model bilgisi    |
-| `POST`   | `/ask`                          | Senkron hukuki soru-cevap                   |
-| `POST`   | `/ask/stream`                   | SSE ile canlı token akışı                   |
-| `POST`   | `/admin/auth/login`             | Yönetici oturumu (Google OAuth / local)     |
-| `GET`    | `/admin/documents`              | İndekslenmiş belge listesi                  |
-| `POST`   | `/admin/documents/upload`       | Mevzuat / büro dokümanı yükleme + embedding |
-| `DELETE` | `/admin/documents/{id}`         | Belge silme ve index temizleme              |
-| `GET`    | `/admin/rag/config`             | Aktif RAG hiperparametreleri                |
-| `PUT`    | `/admin/rag/config`             | RAG parametrelerini dinamik güncelleme      |
-| `GET`    | `/admin/scrape/jobs`            | Web scraping iş kuyruğu                     |
-| `POST`   | `/admin/content/practice-areas` | Hizmet alanı içerik yönetimi                |
-| `GET`    | `/practice-areas`               | Halka açık hizmet alanı listesi             |
-
----
-
-### `POST /ask` — Senkron Sorgu
-
-**İstek:**
+### Örnek `/ask` İstek Gövdesi:
 
 ```json
 {
   "query": "Kiracı kirasını ödemezse ev sahibi tahliye davasını ne zaman açabilir?",
-  "session_id": "user-session-abc123",
+  "session_id": "user-sess-101",
   "k": 5
 }
 ```
 
-**Yanıt:**
+### Örnek Yanıt:
 
 ```json
 {
   "query": "Kiracı kirasını ödemezse...",
-  "answer": "Türk Borçlar Kanunu'nun 315. maddesi uyarınca [K1], kiracı kira bedelini ifa etmediğinde...",
+  "answer": "Türk Borçlar Kanunu'nun 315. maddesi uyarınca [K1], kiracının kira bedelini ifa etmemesi durumunda...",
   "sources": [
     {
       "key": "K1",
@@ -381,146 +295,28 @@ Canlı Demo: https://hllerdgn-lawagent-backend.hf.space/health
   ],
   "intent": "yukumluluk_sorgusu",
   "domain": "borclar_hukuku",
-  "legal_role": "kiraya_veren",
-  "concept_type": "hak",
-  "sure_ms": 1842
+  "sure_ms": 1420
 }
 ```
 
 ---
 
-### `POST /ask/stream` — SSE Token Akışı
+## 🧪 Test ve Kalite Güvencesi
 
-```
-Content-Type: text/event-stream
-
-data: Türk
-data: Borçlar
-data: Kanunu
-...
-data: [DONE]:{"sources":[...],"intent":"...","sure_ms":1230}
-```
-
-Hata durumunda: `data: [ERROR]:<mesaj>`
-
----
-
-## 🧪 Test & CI
-
-### Test Suiti
-
-Tüm testler gerçek Groq/Qdrant bağlantısı gerektirmez — pytest fixture'ları ile tamamen izole çalışır:
+Proje, kapsamlı birim ve entegrasyon test takımıyla donatılmıştır. Testler gerçek LLM veya harici veritabanı bağımlılığı olmadan izole ortamlarda (mock fixtures) çalıştırılabilir:
 
 ```bash
 cd BACKEND
 
-# Lint kontrolü
+# Kod stili ve lint kontrolü (Ruff)
 ruff check .
 
-# Tüm testler
+# Tüm testleri çalıştırma
 pytest tests/ -v
 
-# Modüle özel testler
-pytest tests/test_citation_engine.py -v        # Atıf motoru
-pytest tests/test_hallucination_validator.py -v # Halüsinasyon testleri
-pytest tests/test_api.py -v                     # API entegrasyon testleri
-pytest tests/test_admin_guard.py -v             # Admin güvenlik testleri
-pytest tests/test_footnotes_and_regression.py -v # Dipnot & regresyon
+# Sadece atıf ve halüsinasyon testlerini çalıştırma
+pytest tests/test_citation_engine.py tests/test_hallucination_validator.py -v
 ```
-
-| Test Dosyası                       | Kapsam                                             |
-| ---------------------------------- | -------------------------------------------------- |
-| `test_api.py`                      | `/health`, `/ask`, `/ask/stream` uç nokta testleri |
-| `test_citation_engine.py`          | `[K1]`/`[K2]` doğrulama ve kaynak eşleme           |
-| `test_hallucination_validator.py`  | Uydurulmuş kaynak tespiti                          |
-| `test_admin_guard.py`              | Yönetici yetkilendirme ve oturum güvenliği         |
-| `test_footnotes_and_regression.py` | Dipnot formatı ve sürüm regresyonları              |
-| `test_eval_metrics.py`             | Değerlendirme metrikleri (`src/eval/metrics.py`)   |
-
-### CI/CD Akışları
-
-| Akış                                                 | Tetikleyici            | Görevler                                              |
-| ---------------------------------------------------- | ---------------------- | ----------------------------------------------------- |
-| [`ci.yml`](.github/workflows/ci.yml)                 | `push` / `PR` → `main` | Python 3.11 · `pip install` · `ruff check` · `pytest` |
-| [`keep-alive.yml`](.github/workflows/keep-alive.yml) | Her 25 dakika (cron)   | HF Space `/health` ping · Uyku engelleme              |
-
----
-
-## 🎨 Frontend Mimarisi
-
-### Teknoloji Yığını
-
-| Paket           | Sürüm   | Rol                                     |
-| --------------- | ------- | --------------------------------------- |
-| React           | 18.3.1  | UI framework                            |
-| React Router    | 7.14.x  | SPA yönlendirme                         |
-| TanStack Query  | 5.102.x | Sunucu durum yönetimi                   |
-| Tailwind CSS    | 4.1.12  | Utility-first stilleme                  |
-| Motion (Framer) | 12.23.x | Animasyon sistemi                       |
-| Lucide React    | 0.487.x | İkon seti                               |
-| react-markdown  | 10.1.x  | LLM yanıtlarını Markdown render         |
-| react-window    | 2.3.x   | Binlerce chunk'ı sanallaştırarak render |
-
-### Hallmark Tema Sistemi
-
-`ThemeProvider` bileşeni kullanıcının tercihini `localStorage`'a kaydeder ve 5 profesyonel tema arasında anlık geçiş sağlar:
-
-```
-Lumen   → Açık, beyaz zemin, minimalist hukuk bürosu estetiği
-Cobalt  → Koyu mavi, kurumsal profesyonel görünüm
-Carnival → Canlı, renkli, modern SaaS tarzı
-Grid    → Teknik, ızgara tabanlı, sade tasarım
-Hum     → Sıcak ton, hukuki danışmanlık duygusu
-```
-
-### Sayfa Yapısı
-
-```
-/ (HomePage)              → Hero, metrikler, hukuk alanları, nasıl çalışır
-/about                    → Proje ve akademik bilgiler
-/practice-areas           → Desteklenen hukuk alanları listesi
-/practice-areas/:slug     → Alan detay sayfası (CMS yönetimli)
-/blog                     → Blog listesi (CMS yönetimli)
-/blog/:slug               → Blog yazısı detayı
-/work-principles          → Çalışma prensipleri
-/contact                  → İletişim formu (KVKK 90 gün saklama)
-/admin                    → Yönetici giriş
-/admin/dashboard          → Ana yönetim paneli
-/admin/dashboard/embedding       → Mevzuat yükleme & embedding
-/admin/dashboard/documents       → Chunk inceleme (sanallaştırılmış)
-/admin/dashboard/practice-areas  → Hizmet alanı CMS
-/admin/dashboard/blog            → Blog CMS
-/admin/dashboard/messages        → İletişim mesajları
-/admin/dashboard/scrape          → Web scraping iş kuyruğu
-/admin/dashboard/rag-config      → Canlı RAG parametre tuning
-```
-
----
-
-## ⚙️ Ortam Değişkenleri Referansı
-
-| Değişken                 | Varsayılan                | Açıklama                                   |
-| ------------------------ | ------------------------- | ------------------------------------------ |
-| `GROQ_API_KEY`           | —                         | Groq API anahtarı **(Zorunlu)**            |
-| `GROQ_MODEL`             | `llama-3.3-70b-versatile` | Birincil LLM modeli                        |
-| `LLM_TEMPERATURE`        | `0.1`                     | Deterministik yanıt için düşük sıcaklık    |
-| `LLM_MAX_TOKENS`         | `2500`                    | Maksimum yanıt uzunluğu                    |
-| `QDRANT_URL`             | `http://localhost:6333`   | Qdrant sunucu adresi                       |
-| `QDRANT_API_KEY`         | —                         | Qdrant Cloud için API anahtarı             |
-| `COLLECTION_NAME`        | `lawagent_mursit`         | Mevzuat vektör koleksiyonu                 |
-| `ENV`                    | `production`              | `development` \| `production`              |
-| `PORT`                   | `7860`                    | Sunucu portu (HF Spaces zorunlu)           |
-| `SESSION_SECRET`         | —                         | SessionMiddleware imzalama anahtarı        |
-| `JWT_SECRET`             | —                         | Admin JWT token imzalama                   |
-| `ADMIN_EMAIL`            | —                         | Google OAuth admin e-postası               |
-| `ALLOWED_ORIGINS`        | `["*"]`                   | CORS whitelist (prod'da mutlaka ayarlayın) |
-| `FRONTEND_URL`           | `http://localhost:5173`   | CORS'a eklenecek frontend adresi           |
-| `SENTRY_DSN`             | —                         | Sentry hata izleme (opsiyonel)             |
-| `ENABLE_CROSS_RERANK`    | `true`                    | Cross-Encoder reranker'ı etkinleştir       |
-| `ALPHA_DEFAULT`          | `0.68`                    | Dense/Sparse varsayılan füzyon katsayısı   |
-| `TOP_K_DENSE`            | `200`                     | Dense retrieval aday sayısı                |
-| `FINAL_K`                | `15`                      | Reranker sonrası LLM'e gönderilecek chunk  |
-| `CONTACT_RETENTION_DAYS` | `90`                      | KVKK iletişim mesajı saklama süresi        |
 
 ---
 
@@ -528,128 +324,93 @@ Hum     → Sıcak ton, hukuki danışmanlık duygusu
 
 ```text
 Bitirme-projesi/
+├── BACKEND/                        # Python Backend Katmanı
+│   ├── config/                     # settings.py & embedding_models.py
+│   ├── core/                       # logging.py & exceptions.py
+│   ├── infrastructure/             # groq_client.py & qdrant_client.py
+│   ├── services/                   # prompts.py & reranker.py
+│   ├── api/                        # schemas.py & app.py (FastAPI)
+│   ├── src/                        # Çekirdek RAG motoru (retriever, generator, legal_intent)
+│   ├── main.py                     # Kanonik giriş noktası
+│   ├── Dockerfile
+│   ├── docker-compose.yml
+│   └── requirements.txt
+├── assets/                          # Medya ve görsel varlıklar
+│   ├── docs/                        # Tez dokümanı ve yönergeler
+│   ├── images/                      # Logolar, chatbot ekranları ve QR görselleri
+│   ├── presentation/                # Akademik poster ve sunum dosyaları (.pptx)
+│   └── screenshots/                 # Arayüz ve yönetim paneli ekran görüntüleri
 │
-├── 📂 assets/                           # Medya ve akademik varlıklar
-│   ├── docs/                            # Bitirme tezi DOCX ve PDF şablonu
-│   ├── images/                          # Logo, chatbot ekranı, poster ve QR görseli
-│   ├── presentation/                    # Akademik poster PPTX (427623_Halil_Erdoğan)
-│   └── screenshots/                     # Arayüz ekran görüntüleri (01-09)
+├── FRONTEND/                       # React 18 + Vite + Tailwind v4 Web Arayüzü
+├── BACKEND/                         # Python FastAPI & RAG Motoru
+│   ├── api/                         # FastAPI uygulaması, rotalar ve Pydantic şemaları
+│   │   ├── app.py                   # Uygulama fabrikası ve middleware tanımları
+│   │   └── schemas.py               # Request/Response veri modelleri
+│   ├── core/                        # Merkezi loglama ve istisna yönetimi
+│   ├── infrastructure/              # Groq API ve Qdrant client sarmalayıcıları
+│   ├── retrieval/                   # BAAI Cross-Encoder yeniden sıralayıcı (reranker.py)
+│   ├── services/                    # Prompt şablonları ve servis katmanları
+│   ├── src/                         # Çekirdek Hukuk & RAG Algoritmaları
+│   │   ├── admin/                   # Yönetici paneli arka uç rotaları ve CMS servisi
+│   │   ├── config/                  # Pydantic tabanlı dinamik settings.py
+│   │   ├── pipeline/                # Doküman chunking, embedding ve ingestion hatları
+│   │   ├── citation_engine.py       # Deterministik [K1], [K2] atıf doğrulayıcısı
+│   │   ├── embedder.py              # Mürşit embedding vektörleştirme motoru
+│   │   ├── generator.py             # Groq Llama-3.3 prompt & yanıt orkestrasyonu
+│   │   ├── legal_intent.py          # Sıfır gecikmeli hukuki niyet ve sıfat tespit modülü
+│   │   ├── legal_normalizer.py      # Mevzuat isimleri kanonikleştirici ve temizleyici
+│   │   ├── query_processor.py       # Hukuki sorgu genişletme ve terim temizliği
+│   │   ├── retriever.py             # Hibrit arama (Mürşit + BM25+ + Density-Aware Alpha)
+│   │   └── scope_checker.py         # Kapsam dışı sorgu süzgeci
+│   ├── tests/                       # Pytest test suitleri (API, Citation, Eval)
+│   ├── Dockerfile                   # Üretim ortamı konteyner tarifi
+│   ├── docker-compose.yml           # Backend + Qdrant orkestrasyonu
+│   └── main.py                      # CLI & API merkezi çalıştırma noktası
 │
-├── 📂 BACKEND/                          # Python FastAPI + RAG Motoru
-│   ├── 📂 api/
-│   │   ├── app.py                       # FastAPI fabrika, middleware, tüm rotalar (v6.0)
-│   │   └── schemas.py                   # Pydantic AskRequest / AskResponse modelleri
-│   │
-│   ├── 📂 core/
-│   │   ├── logging.py                   # Merkezi yapılandırılmış loglama
-│   │   └── exceptions.py               # Özel exception sınıfları
-│   │
-│   ├── 📂 infrastructure/
-│   │   ├── groq_client.py              # Groq API sarmalayıcısı
-│   │   └── qdrant_client.py            # Qdrant bağlantı yöneticisi
-│   │
-│   ├── 📂 retrieval/
-│   │   └── reranker.py                 # Cross-Encoder (BAAI/bge) lazy-load reranker
-│   │
-│   ├── 📂 services/
-│   │   ├── prompts.py                  # LLM sistem prompt şablonları (hukuk/içtihat/site)
-│   │   └── qdrant_client.py            # Singleton Qdrant client
-│   │
-│   ├── 📂 src/                         # Çekirdek RAG & İş Mantığı
-│   │   ├── 📂 admin/                   # Yönetim Paneli Backend
-│   │   │   ├── auth.py                 # JWT + Google OAuth session doğrulama
-│   │   │   ├── google_auth.py          # Google OAuth2 Authlib entegrasyonu
-│   │   │   ├── routes.py               # Admin panel genel rotalar (login, dashboard)
-│   │   │   ├── document_routes.py      # Mevzuat yükleme, silme, chunk listeleme
-│   │   │   ├── content_routes.py       # Blog/Hizmet Alanı/Mesaj CMS rotaları
-│   │   │   ├── rag_routes.py           # Canlı RAG parametre okuma/yazma
-│   │   │   ├── content_store.py        # CMS kalıcı depolama (JSON)
-│   │   │   ├── doc_store.py            # Doküman metadata deposu
-│   │   │   ├── job_store.py            # Scraping iş kuyruğu
-│   │   │   ├── rate_limit.py           # Admin API hız sınırlama
-│   │   │   └── schemas.py              # Admin veri modelleri
-│   │   │
-│   │   ├── 📂 config/
-│   │   │   └── settings.py             # Pydantic BaseSettings — tüm parametreler
-│   │   │
-│   │   ├── 📂 eval/
-│   │   │   ├── metrics.py              # Precision@K, MRR, NDCG hesaplama
-│   │   │   └── heldout.json            # Değerlendirme veri seti
-│   │   │
-│   │   ├── 📂 pipeline/                # Veri İngestion Hatları
-│   │   │   ├── 📂 documents/           # Doküman ayrıştırma ve indexleme
-│   │   │   │   ├── doc_store.py        # Doküman metadata yönetimi
-│   │   │   │   ├── indexer.py          # Qdrant index oluşturma ve güncelleme
-│   │   │   │   ├── parser.py           # PDF/metin ayrıştırıcı (PyMuPDF)
-│   │   │   │   ├── preprocessor.py     # Ham metin ön işleme
-│   │   │   │   └── rechunker.py        # Mevzuat maddelerine göre akıllı parçalama
-│   │   │   ├── 📂 legal_documents/     # Mevzuat ingestion pipeline
-│   │   │   └── 📂 shared/              # Ortak ingestion yardımcıları
-│   │   │
-│   │   ├── citation_engine.py          # Deterministik [K1]...[Kn] atıf doğrulayıcısı
-│   │   ├── embedder.py                 # Mürşit embedding, Qdrant yükleme, retry mantığı
-│   │   ├── generator.py                # RAG orkestratörü — Groq LLM + fallback zinciri
-│   │   ├── legal_intent.py             # < 1ms niyet/alan/rol/kavram sınıflandırıcı
-│   │   ├── legal_normalizer.py         # Kanun ismi kanonikleştirme ve Markdown temizleme
-│   │   ├── memory.py                   # Konuşma geçmişi (session bazlı)
-│   │   ├── query_processor.py          # Sorgu genişletme, içtihat yönlendirme
-│   │   ├── retriever.py                # Mürşit + BM25+ + Density-Aware Alpha Füzyon
-│   │   └── scope_checker.py            # Kapsam dışı sorgu süzgeci + LLM doğrulama
-│   │
-│   ├── 📂 tests/                       # Pytest Test Suiti
-│   │   ├── conftest.py                 # Shared fixtures (mock Groq, mock Qdrant)
-│   │   ├── test_api.py                 # API endpoint entegrasyon testleri
-│   │   ├── test_citation_engine.py     # Atıf motoru birim testleri
-│   │   ├── test_hallucination_validator.py
-│   │   ├── test_admin_guard.py         # Admin yetkilendirme testleri
-│   │   ├── test_eval_metrics.py        # Değerlendirme metriği testleri
-│   │   └── test_footnotes_and_regression.py
-│   │
-│   ├── Dockerfile                      # python:3.11-slim · HF Spaces uyumlu
-│   ├── docker-compose.yml              # API + Qdrant orkestrasyonu
-│   ├── main.py                         # CLI giriş noktası (--api / --interactive)
-│   ├── nixpacks.toml                   # Railway deploy konfigürasyonu
-│   └── requirements.txt               # Tüm Python bağımlılıkları
+├── FRONTEND/                        # React 18 + Vite + Tailwind v4 Web Arayüzü
+│   ├── src/
+│   │   ├── app/pages/              # Web sayfaları (Home, Admin, Blog, vb.)
+│   │   ├── themes/                 # Hallmark çoklu tema sistemi
+│   │   └── config/                 # Multi-tenant yapılandırması
+│   └── package.json
+│   │   ├── admin/                   # Admin doküman ve scraping bileşenleri (ChunkViewer, vb.)
+│   │   ├── app/                     # Sayfalar (HomePage, PracticeAreas, AdminDashboard, vb.)
+│   │   ├── styles/                  # Tailwind v4 stil tanımları ve tema token'ları
+│   │   ├── themes/                  # Hallmark Tema Motoru (Lumen, Cobalt, Carnival, Grid, Hum)
+│   │   └── main.tsx                 # React giriş noktası
+│   ├── package.json                 # Node bağımlılıkları
+│   └── vite.config.ts               # Vite & Tailwind yapılandırması
 │
-├── 📂 FRONTEND/                        # React 18 + Vite + Tailwind v4
-│   └── src/
-│       ├── 📂 admin/                   # Admin bileşen kütüphanesi
-│       │   ├── components/             # ChunkViewer, DiffPreview, DocumentTable...
-│       │   ├── hooks/                  # useDocuments, useJobs, useJobDetail
-│       │   └── pages/                  # DocumentsDashboard, ScrapeDashboard, JobDetail
-│       ├── 📂 app/
-│       │   ├── components/layout/      # Layout, AdminLayout, Navbar, Footer
-│       │   ├── pages/                  # HomePage, AboutPage, BlogPage, ContactPage...
-│       │   └── routes.tsx              # React Router v7 rota tanımları
-│       ├── 📂 styles/                  # Tailwind v4 CSS token'ları ve tema dosyaları
-│       ├── 📂 themes/                  # ThemeProvider + 5 Hallmark tema (lumen/cobalt...)
-│       └── main.tsx                    # React uygulama giriş noktası
+├── docs/                           # Sistem ve Mimari Dokümantasyonu
+│   ├── uptime-monitoring.md        # Uptime ve Keep-Alive izleme rehberi
+│   └── retrieval_mimarisi_kapsamli.md # Kapsamlı RAG mimarisi teknik dokümanı
 │
-├── 📂 .github/workflows/
-│   ├── ci.yml                          # Backend CI: lint + test
-│   └── keep-alive.yml                  # HF Space 7/24 canlı tutma (her 25 dk)
-│
-├── .env.example                        # Ortam değişkenleri şablonu
-└── README.md                           # Bu dosya
+├── .github/workflows/              # HF Space 7/24 Keep-Alive iş akışı
+├── .env.example                    # Örnek ortam değişkenleri
+└── .gitignore                      # Git takip kuralları
+├── .github/workflows/               # GitHub Actions CI & HF Space Keep-Alive iş akışları
+├── .env.example                     # Çevre değişkenleri örnek şablonu
+└── README.md                        # Proje ana dokümantasyonu
 ```
 
 ---
 
-## 🎓 Akademik Bilgiler
+## 📚 Dokümantasyon
 
-| Alan                | Bilgi                                              |
-| ------------------- | -------------------------------------------------- |
-| **Proje Türü**      | Lisans Bitirme Tezi                                |
-| **Bölüm**           | Bilgisayar Mühendisliği                            |
-| **Geliştirici**     | Halil Erdoğan                                      |
-| **Öğrenci No**      | 427623                                             |
-| **İlgili Program**  | TÜBİTAK Üniversite Öğrencileri Araştırma Projeleri |
-| **Tez Belgesi**     | [`assets/docs/Bitirme Tezim.docx`](assets/docs/)   |
-| **Akademik Poster** | [`assets/presentation/`](assets/presentation/)     |
+## 🎓 Akademik Bilgiler ve Katkıda Bulunanlar
+
+- [Kapsamlı Retrieval ve RAG Mimarisi](docs/retrieval_mimarisi_kapsamli.md): Hybrid retrieval, density-aware alpha, Cross-Encoder reranking ve deterministik atıf motoru detayları.
+- [Uptime & Keep-Alive Monitoring](docs/uptime-monitoring.md): Hugging Face Spaces sunucusunun 7/24 uyanık ve kesintisiz tutulması için GitHub Actions izleme rehberi.
+
+* **Geliştirici:** Halil Erdoğan (Öğrenci No: 427623)
+* **Tür:** Bilgisayar Mühendisliği Lisans Bitirme Tezi
+* **Destekleyen / İlgili Kurum:** TÜBİTAK Üniversite Öğrencileri Araştırma Projeleri Programı
+* **Tez & Sunum Materyalleri:** [assets/presentation/](assets/presentation/) ve [assets/docs/](assets/docs/) dizinlerinde yer almaktadır.
 
 ---
 
 ## 📄 Lisans
 
-Bu proje akademik araştırma ve eğitim amaçlı geliştirilmiştir. Tüm hakları saklıdır.
-Ticari kullanım için proje sahibiyle iletişime geçiniz.
+Bu proje Bitirme Projesi kapsamında geliştirilmiştir.
+
+Bu proje akademik araştırma ve eğitim amaçlı geliştirilmiştir. Tüm hakları saklıdır. Ticari kullanımlar için lütfen proje sahibiyle iletişime geçiniz.
