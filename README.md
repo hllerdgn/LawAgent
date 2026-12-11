@@ -386,10 +386,9 @@ Bitirme-projesi/
 - [Kapsamlı Retrieval ve RAG Mimarisi](docs/retrieval_mimarisi_kapsamli.md): Hybrid retrieval, density-aware alpha, Cross-Encoder reranking ve deterministik atıf motoru detayları.
 - [Uptime & Keep-Alive Monitoring](docs/uptime-monitoring.md): Hugging Face Spaces sunucusunun 7/24 uyanık ve kesintisiz tutulması için GitHub Actions izleme rehberi.
 
-* **Geliştirici:** Halil Erdoğan (Öğrenci No: 427623)
-* **Tür:** Bilgisayar Mühendisliği Lisans Bitirme Tezi
+* **Geliştirici:** Halil Erdoğan 
+* **Tür:** Yazılım Mühendisliği Lisans Bitirme Tezi
 * **Destekleyen / İlgili Kurum:** TÜBİTAK Üniversite Öğrencileri Araştırma Projeleri Programı
-* **Tez & Sunum Materyalleri:** [assets/presentation/](assets/presentation/) ve [assets/docs/](assets/docs/) dizinlerinde yer almaktadır.
 
 ---
 
@@ -397,4 +396,4 @@ Bitirme-projesi/
 
 Bu proje Bitirme Projesi kapsamında geliştirilmiştir.
 
-Bu proje akademik araştırma ve eğitim amaçlı geliştirilmiştir. Tüm hakları saklıdır. Ticari kullanımlar için lütfen proje sahibiyle iletişime geçiniz.
+Bu proje açık kaynak olarak geliştirilmiştir. Kaynak kodunu özgürce inceleyebilir, değiştirebilir, geliştirebilir ve kendi projelerinizde kullanabilirsiniz. Projeyi daha ileriye taşımak için yapacağınız her türlü katkı ve iyileştirme değerlidir.
