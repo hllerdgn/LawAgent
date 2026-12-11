@@ -117,23 +117,7 @@ flowchart TD
     VerifiedResponse --> User
 ```
 
----
 
-## 📸 Arayüz ve Görseller
-
-|                 Ana Sayfa & Hero Karşılama                 |                      Hukuk Alanları ve Modüller                      |
-| :--------------------------------------------------------: | :------------------------------------------------------------------: |
-| ![Ana Sayfa Hero](assets/screenshots/01_anasayfa_hero.png) | ![Hukuk Alanları](assets/screenshots/03_anasayfa_hukuk_alanlari.png) |
-
-|                Sohbet ve Hukuki Asistan Görünümü                 |              Metrikler ve Başarı Göstergeleri              |
-| :--------------------------------------------------------------: | :--------------------------------------------------------: |
-| ![Chatbot Ekranı](assets/images/lawagent_chatbot_screenshot.png) | ![Metrikler](assets/screenshots/02_anasayfa_metrikler.png) |
-
-|                         Uygulama Alanları                         |                   Akademik Poster Özeti                   |
-| :---------------------------------------------------------------: | :-------------------------------------------------------: |
-| ![Uygulama Alanları](assets/screenshots/08_uygulama_alanlari.png) | ![Poster Özeti](assets/images/poster_preview_with_qr.png) |
-
----
 
 ## 🚀 Hızlı Başlangıç
 
