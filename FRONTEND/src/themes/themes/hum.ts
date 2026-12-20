@@ -21,20 +21,20 @@ export const humTheme: ThemeConfig = {
   paperBand: 'light',
 
   colors: {
-    paper:       'oklch(97% 0.012 95)',    // cream, pear-yellow pull
-    paper2:      'oklch(94% 0.016 95)',    // tinted band
-    ink:         'oklch(20% 0.012 250)',   // near-black with cool tilt
-    ink2:        'oklch(36% 0.010 250)',
-    muted:       'oklch(56% 0.008 250)',
-    accent:      'oklch(86% 0.18 95)',     // pear-yellow (primary CTA)
-    accentDeep:  'oklch(78% 0.20 90)',     // pear hover
-    accent2:     'oklch(66% 0.18 235)',    // sky-cyan (secondary — links, hover)
-    glow:        'oklch(86% 0.18 95 / 0.20)',
-    paperEmit:   'oklch(86% 0.18 95 / 0.10)',
-    rule:        'oklch(88% 0.010 95)',
-    rule2:       'oklch(92% 0.008 95)',
-    ruleBlueprint: 'oklch(88% 0.010 95 / 0.40)',
-    focusRing:   'oklch(66% 0.18 235)',    // cyan focus ring
+    paper:       'oklch(98% 0.008 90)',     // güneşli sıcak krem
+    paper2:      'oklch(94.5% 0.014 90)',   // canlı krem yüzey
+    ink:         'oklch(19% 0.016 250)',    // derin koyu mürekkep
+    ink2:        'oklch(34% 0.014 250)',
+    muted:       'oklch(52% 0.012 250)',
+    accent:      'oklch(54% 0.22 245)',     // canlı elektrik mavi (yüksek kontrast CTA)
+    accentDeep:  'oklch(44% 0.23 245)',     // koyu elektrik mavi hover
+    accent2:     'oklch(64% 0.21 28)',      // canlı mercan-turuncu (ikincil vurgu)
+    glow:        'oklch(54% 0.22 245 / 0.24)',
+    paperEmit:   'oklch(54% 0.22 245 / 0.06)',
+    rule:        'oklch(19% 0.016 250 / 0.12)',
+    rule2:       'oklch(19% 0.016 250 / 0.06)',
+    ruleBlueprint: 'oklch(54% 0.22 245 / 0.06)',
+    focusRing:   'oklch(54% 0.22 245)',
   },
 
   typography: {

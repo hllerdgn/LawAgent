@@ -11,7 +11,7 @@ interface RecentQuery {
 }
 
 interface AdminStats {
-  site_docs: number;
+  company_docs: number;
   law_docs: number;
   total_questions: number;
   recent_queries: RecentQuery[];
@@ -56,7 +56,7 @@ export function AdminDashboard() {
     } catch (err: any) {
       // Offline fallback: Yalnızca kullanıcının gerçekten sorduğu lokal soruları göster (şablon soru KULLANMA)
       setStatsData({
-        site_docs: 4,
+        company_docs: 4,
         law_docs: 1250,
         total_questions: localQueries.length,
         recent_queries: localQueries,
@@ -82,7 +82,7 @@ export function AdminDashboard() {
   }, []);
 
   const stats = [
-    { icon: FileUp, label: 'İndekslenen PDF Parçası', value: statsData?.site_docs.toString() || '0', badge: 'Vektör RAG' },
+    { icon: FileUp, label: 'Şirket/Büro Belge Parçası', value: (statsData?.company_docs ?? 0).toString(), badge: 'Vektör RAG' },
     { icon: Database, label: 'Hukuk Veritabanı Maddesi', value: statsData?.law_docs.toString() || '0', badge: 'TBK / TTK / TKHK' },
     { icon: HelpCircle, label: 'Cevaplanan Soru Sayısı', value: statsData?.total_questions.toString() || '0', badge: 'Llama-3' },
     { icon: MessageSquare, label: 'Aktif Oturum Kaydı', value: statsData?.recent_queries.length.toString() || '0', badge: 'Canlı Akış' },

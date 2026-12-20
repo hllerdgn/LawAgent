@@ -562,16 +562,65 @@ def detect_kanun(query: str) -> Optional[str]:
     return max(probs, key=probs.get)
 
 
+def _is_footnote_or_table_chunk(text: str, query: str = "") -> bool:
+    """Dipnot, yürürlük tablosu veya geçici madde chunk'larını ana kanun metninden ayırır."""
+    if not text:
+        return False
+    body = re.sub(
+        r"^\s*\[Bağlam:[^\]]*\]\s*[-–—:]?\s*",
+        "",
+        text.strip(),
+        flags=re.IGNORECASE,
+    ).strip()
+    body = re.sub(r"^\s*[-–—]+\s*", "", body).strip()
+
+    # [1], [2] gibi dipnot başlangıcı veya mevzuat değişiklik/yürürlük tablosu
+    if re.match(r"^\[\d+\]\s*", body):
+        return True
+    upper_body = body.upper()
+    if any(
+        marker in upper_body
+        for marker in (
+            "EK VE DEĞİŞİKLİK GETİREN MEVZUAT",
+            "YÜRÜRLÜĞE GİRİŞ TARİHLERİNİ GÖSTERİR TABLO",
+            "İŞLENEMEYEN HÜKÜM",
+        )
+    ):
+        return True
+
+    # Kullanıcı özellikle "geçici" / "yürürlük" sormadıysa geçici madde / değişiklik eklerini alta it
+    q_low = (query or "").lower()
+    if "geçici" not in q_low and "yürürlük" not in q_low:
+        if re.match(r"^(?:tarihinde\s+\d+|[(](?:değişik|ek)\s*:)", body, re.IGNORECASE):
+            return True
+        if "geçici madde" in body[:180].lower():
+            return True
+    return False
+
+
 def extract_madde(query: str) -> Optional[str]:
     # Eğer sorgunun tamamı sadece bir sayı ise direkt onu döndür
     q_stripped = query.strip()
     if q_stripped.isdigit():
         return q_stripped
-    
-    # Değilse, önünde mutlaka kanun veya madde belirteci (m., madde, md., tbk vb.) olmalı
-    found = re.search(r"\b(?:tbk|ttk|tkhk|madde|m\.|md\.|md|m)\s*[:\-\.]?\s*(\d+)\b", query.lower())
+
+    q_lower = query.lower()
+    # 1. Önünde kanun (ek almış olabilir: TBKnın 2, TBK'nın 2) veya madde belirteci (madde 2, m.2)
+    found = re.search(
+        r"\b(?:tbk|ttk|tkhk|hmk|işk|isk)[\w'’]*\s*[:\-\.]?\s*(\d+)\b"
+        r"|\b(?:madde|m\.|md\.|md|m)\s*[:\-\.]?\s*(\d+)\b",
+        q_lower,
+    )
     if found:
-        return found.group(1)
+        return found.group(1) or found.group(2)
+
+    # 2. Sayı önde, madde/md sonra ("2. madde", "2. maddesi", "2 madde")
+    found_post = re.search(
+        r"\b(\d+)\s*\.?\s*(?:madde(?:si|sine|sini|sinde|sinden|ler|leri)?|md\.?)\b",
+        q_lower,
+    )
+    if found_post:
+        return found_post.group(1)
     return None
 
 
@@ -1084,16 +1133,26 @@ class LegalRetriever:
         with open(self.cfg.CACHE_PATH, "wb") as f:
             pickle.dump({"corpus": self.corpus, "bm25": self.bm25}, f)
 
-    def retrieve(self, query: str, k: int = None, query_category: Optional[str] = None) -> List[Dict]:  # noqa: C901
+    def retrieve(
+        self,
+        query: str,
+        k: int = None,
+        query_category: Optional[str] = None,
+        diagnostics: Optional[Dict[str, Any]] = None,
+    ) -> List[Dict]:  # noqa: C901
         import time as _time
         _t_total_start = _time.perf_counter()
+        diagnostics = diagnostics if diagnostics is not None else {}
+        diagnostics.setdefault("original_query", query)
 
         k = k or self.cfg.FINAL_K
         query = query.replace("\u0307", "")
         query = _clean_query(query)  # Gürültü prefix/suffix temizleme
+        diagnostics["clean_query"] = query
 
         # Sorgu Genişletme (Dinamik Step-Back & Hukuki Kavram Sentezi)
         expanded_q = expand_query_step_back(query)
+        diagnostics["expanded_query"] = expanded_q
 
         kanun, madde, source_intent = (
             detect_kanun(query),
@@ -1119,6 +1178,17 @@ class LegalRetriever:
         ).points
         dense_hits = [{**p.payload, "dense_score": p.score, "chunk_id": str(p.id)}
                       for p in dense_results]
+        diagnostics["dense_hits"] = [
+            {
+                "chunk_id": h.get("chunk_id"),
+                "dense_score": h.get("dense_score"),
+                "law": h.get("law"),
+                "article_no": h.get("article_no"),
+                "source": h.get("source"),
+                "text": h.get("text"),
+            }
+            for h in dense_hits[:200]
+        ]
 
         # 1b. HyDE — Hypothetical Document Embedding (opsiyonel)
         # Sorgu embedding'inin yakalayamadığı chunk'ları bulmak için:
@@ -1156,6 +1226,17 @@ class LegalRetriever:
         # 2. BM25 Search (Genişletilmiş query ile anahtar kelime araması)
         bm25_hits_raw = self.bm25.score(expanded_q, n=self.cfg.TOP_K_BM25)
         bm25_hits = [{**self.corpus[idx], "bm25_score": s} for idx, s in bm25_hits_raw]
+        diagnostics["bm25_hits"] = [
+            {
+                "chunk_id": h.get("chunk_id"),
+                "bm25_score": h.get("bm25_score"),
+                "law": h.get("law"),
+                "article_no": h.get("article_no"),
+                "source": h.get("source"),
+                "text": h.get("text"),
+            }
+            for h in bm25_hits[:200]
+        ]
 
         # v2.1 — Kanun-İçi Density-Aware Alpha Ayarı
         # Dense sonuçlardaki dominant kanunu tespit et.
@@ -1178,21 +1259,52 @@ class LegalRetriever:
 
         # 3. Hybrid Fusion
         fused = hybrid_fuse(dense_hits, bm25_hits, alpha)
+        diagnostics["fusion"] = {
+            "alpha": alpha,
+            "dense_weight": alpha,
+            "bm25_weight": 1 - alpha,
+            "candidate_count": len(fused),
+        }
+        diagnostics["fused_hits"] = [
+            {
+                "chunk_id": c.get("chunk_id"),
+                "skor": c.get("skor"),
+                "dense_score": c.get("dense_score"),
+                "bm25_score": c.get("bm25_score"),
+                "law": c.get("law"),
+                "article_no": c.get("article_no"),
+                "source": c.get("source"),
+                "text": c.get("text"),
+            }
+            for c in fused[:200]
+        ]
         _t_retrieval_elapsed = (_time.perf_counter() - _t_retrieval_start) * 1000
 
         # 4. Boosting — Probabilistik kanun ağırlıklaması
         kanun_probs = detect_kanun_probs(query)  # {"TBK": 0.6, "TKHK": 0.35, ...}
 
         for c in fused:
+            c["boost_details"] = c.get("boost_details") or {}
             res_art = normalize_article(c.get("article_no", ""))
             chunk_law = str(c.get("law", "")).upper()
 
             # Madde numarası tam eşleşmesi (en güçlü sinyal)
             if madde and str(res_art) == str(madde):
+                c["boost_details"]["article_match"] = {
+                    "matched": True,
+                    "article": madde,
+                    "factor": self.cfg.BOOST_MADDE,
+                }
                 c["skor"] *= self.cfg.BOOST_MADDE
+            else:
+                c["boost_details"]["article_match"] = {"matched": False}
 
             # İçtihat boost (yargitay intent varsa)
             if source_intent == "yargitay" and c.get("source") == "yargitay":
+                c["boost_details"]["precedent"] = {
+                    "matched": True,
+                    "factor": self.cfg.BOOST_ICTIHAT,
+                }
                 c["skor"] *= self.cfg.BOOST_ICTIHAT
 
             # Probabilistik kanun boost — tek kanun yerine ağırlıklı
@@ -1202,12 +1314,58 @@ class LegalRetriever:
                     # Ağırlık orantılı boost: en yüksek ağırlıklı kanun tam boost alır
                     boost = 1.0 + (self.cfg.BOOST_KANUN - 1.0) * law_weight
                     c["skor"] *= boost
+                    c["boost_details"]["law"] = {
+                        "law": chunk_law,
+                        "weight": law_weight,
+                        "factor": boost,
+                    }
             elif kanun and chunk_law == str(kanun).upper():
                 # Fallback: eski binary boost
                 c["skor"] *= self.cfg.BOOST_KANUN
 
         # Skorlara göre tekrar sırala
         fused.sort(key=lambda x: -x.get("skor", 0))
+
+        # ── Deterministik Madde Lookup (Corpus içi tam eşleşme garantisi) ──────
+        if madde and self.corpus:
+            existing_ids = {str(c.get("chunk_id")) for c in fused}
+            top_skor = max((float(c.get("skor", 0)) for c in fused), default=1.0)
+            # Mevcut fused içindeki tam eşleşenleri de kaliteye göre yeniden puanla
+            for c in fused:
+                if normalize_article(c.get("article_no", "")) == str(madde) and (
+                    not kanun or str(c.get("law", "")).upper() == str(kanun).upper()
+                ):
+                    is_noise = _is_footnote_or_table_chunk(c.get("text", ""), query)
+                    c["skor"] = max(float(c.get("skor", 0)), top_skor + (5.0 if is_noise else 50.0))
+
+            exact_matches = []
+            for corp_chunk in self.corpus:
+                if normalize_article(corp_chunk.get("article_no", "")) != str(madde):
+                    continue
+                if kanun and str(corp_chunk.get("law", "")).upper() != str(kanun).upper():
+                    continue
+                cid = str(corp_chunk.get("chunk_id"))
+                if cid not in existing_ids:
+                    injected = dict(corp_chunk)
+                    is_noise = _is_footnote_or_table_chunk(injected.get("text", ""), query)
+                    injected["skor"] = top_skor + (5.0 if is_noise else 50.0)
+                    injected["boost_details"] = {
+                        "exact_lookup": {
+                            "matched": True,
+                            "law": kanun,
+                            "article": madde,
+                            "is_footnote_or_table": is_noise,
+                        }
+                    }
+                    exact_matches.append(injected)
+                    existing_ids.add(cid)
+            if exact_matches:
+                fused = exact_matches + fused
+                log.info(
+                    f"[ExactLookup] {len(exact_matches)} tam eşleşen chunk eklendi "
+                    f"(law={kanun or '*'}, madde={madde})"
+                )
+            fused.sort(key=lambda x: -x.get("skor", 0))
 
         # ── Hedefli Madde Boost ──────────────────────────────────────────────
         q_lower_clean = query.lower()
@@ -1219,6 +1377,12 @@ class LegalRetriever:
                             str(c.get("law", "")).upper() == target_law):
                         c["skor"] *= 25.0
                         boosted = True
+                        c["boost_details"]["targeted_article"] = {
+                            "keywords": list(keywords),
+                            "law": target_law,
+                            "article": target_art,
+                            "factor": 25.0,
+                        }
                 if boosted:
                     fused.sort(key=lambda x: -x.get("skor", 0))
                 break
@@ -1242,8 +1406,31 @@ class LegalRetriever:
 
         if _cross_on:
             # Cross-Encoder RE-RANKING
-            pre_rerank = self._filter_results(fused, self.cfg.RERANKER_TOP_K)
+            pre_rerank = self._filter_results(
+                fused,
+                self.cfg.RERANKER_TOP_K,
+                max_same_article=6 if madde else None,
+            )
             fused = self._reranker.rerank(query, pre_rerank)
+            # Madde numarası açıkça sorulduysa, reranker sonrası ana madde metnini en başa sabitle
+            if madde:
+                def _is_exact_match(item: Dict) -> bool:
+                    if normalize_article(item.get("article_no", "")) != str(madde):
+                        return False
+                    if kanun and str(item.get("law", "")).upper() != str(kanun).upper():
+                        return False
+                    return True
+
+                pinned = [c for c in fused if _is_exact_match(c)]
+                others = [c for c in fused if not _is_exact_match(c)]
+                if pinned:
+                    pinned.sort(
+                        key=lambda c: (
+                            1 if _is_footnote_or_table_chunk(c.get("text", ""), query) else 0,
+                            -float(c.get("cross_score", c.get("skor", 0)) or 0),
+                        )
+                    )
+                    fused = pinned + others
             _rerank_label = f"cross_encoder({self._reranker.model_name or 'loading'})"
 
         elif _tkhk_on:
@@ -1275,6 +1462,24 @@ class LegalRetriever:
 
         _t_rerank_elapsed = (_time.perf_counter() - _t_rerank_start) * 1000
         _t_total_elapsed  = (_time.perf_counter() - _t_total_start)  * 1000
+        diagnostics["reranking"] = {
+            "stage": _rerank_label,
+            "candidate_count": len(fused),
+            "reranking_ms": round(_t_rerank_elapsed, 2),
+        }
+        diagnostics["reranked_hits"] = [
+            {
+                "chunk_id": c.get("chunk_id"),
+                "skor": c.get("skor"),
+                "cross_score": c.get("cross_score"),
+                "law": c.get("law"),
+                "article_no": c.get("article_no"),
+                "source": c.get("source"),
+                "text": c.get("text"),
+                "boost_details": c.get("boost_details") or {},
+            }
+            for c in fused[:200]
+        ]
 
         log.info(
             f"[Retrieve] stage={_rerank_label} | "
@@ -1305,20 +1510,53 @@ class LegalRetriever:
         if _removed > 0:
             log.info(f"[MinScore] {_removed} düşük ilgili chunk elendi (threshold={_min_score})")
 
-        return self._filter_results(fused_filtered, k)
+        final_results = self._filter_results(
+            fused_filtered,
+            k,
+            max_same_article=3 if (madde and kanun) else None,
+        )
+        diagnostics["final_filter"] = {
+            "minimum_score": _min_score,
+            "before_filter": _before,
+            "after_minimum_filter": len(fused_filtered),
+            "final_count": len(final_results),
+            "max_same_article": self.cfg.MAX_SAME_ARTICLE,
+        }
+        diagnostics["final_hits"] = [
+            {
+                "chunk_id": c.get("chunk_id"),
+                "skor": c.get("skor"),
+                "cross_score": c.get("cross_score"),
+                "law": c.get("law"),
+                "article_no": c.get("article_no"),
+                "source": c.get("source"),
+                "decision_id": c.get("decision_id"),
+                "filename": c.get("filename"),
+                "text": c.get("text"),
+                "boost_details": c.get("boost_details") or {},
+            }
+            for c in final_results
+        ]
+        return final_results
 
 
-    def _filter_results(self, results: List[Dict], k: int) -> List[Dict]:
+    def _filter_results(
+        self,
+        results: List[Dict],
+        k: int,
+        max_same_article: Optional[int] = None,
+    ) -> List[Dict]:
         seen_art = defaultdict(int)  # mevzuat maddeleri için
         seen_dec = defaultdict(int)  # içtihat kararları için
         filtered = []
         rejected_log = []
+        art_limit = max_same_article if max_same_article is not None else self.cfg.MAX_SAME_ARTICLE
 
         for r in results:
             if r["source"] == "mevzuat":
                 key = f"{r['law']}_{r['article_no']}"
-                # Aynı maddeden en fazla 1 kez al (config'te MAX_SAME_ARTICLE=1 olmalı)
-                if seen_art[key] >= self.cfg.MAX_SAME_ARTICLE:
+                # Aynı maddeden en fazla art_limit kez al
+                if seen_art[key] >= art_limit:
                     rejected_log.append(
                         f"{r.get('law','')} m.{r.get('article_no','')} "
                         f"[duplicate, score={r.get('skor', r.get('cross_score', 0)):.4f}]"

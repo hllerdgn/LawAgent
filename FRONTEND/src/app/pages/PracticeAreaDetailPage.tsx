@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { fetchPublicPracticeAreas } from "../../api/contentApi";
 
 export function PracticeAreaDetailPage() {
   const { slug } = useParams();
@@ -46,7 +47,7 @@ export function PracticeAreaDetailPage() {
     },
   };
 
-  const data = practiceAreaData[slug || ""] || {
+  const defaultData = practiceAreaData[slug || ""] || {
     title: "çalışma alanı detayı",
     subtitle: "00 · MEVZUAT BİLGİLENDİRMESİ",
     description: "bu uzmanlık alanında lawagent ai destekli hukuki rehberlik sunulmaktadır.",
@@ -55,6 +56,36 @@ export function PracticeAreaDetailPage() {
       "mevzuat maddelerine dayalı analiz ve raporlama",
     ],
   };
+
+  const [data, setData] = useState(defaultData);
+
+  useEffect(() => {
+    let cancelled = false;
+    setData(defaultData);
+    if (!slug) return;
+    fetchPublicPracticeAreas()
+      .then((res) => {
+        if (cancelled || !Array.isArray(res.areas)) return;
+        const idx = res.areas.findIndex((a) => a.slug === slug);
+        if (idx !== -1) {
+          const found = res.areas[idx];
+          const staticMatch = practiceAreaData[slug];
+          setData({
+            title: found.title.toLowerCase(),
+            subtitle: `${String(idx + 1).padStart(2, "0")} · GÜNCEL MEVZUAT ALANI`,
+            description: (found.description || staticMatch?.description || "").toLowerCase(),
+            services: staticMatch?.services || [
+              "hukuki danışmanlık ve sözleşme incelemesi",
+              "mevzuat maddelerine dayalı analiz ve raporlama",
+            ],
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [slug]);
 
   return (
     <>

@@ -5,24 +5,24 @@
  */
 
 :root {
-  /* ── Lumen Day Foundry — Core Palette ──────────────── */
-  --color-paper:       oklch(97% 0.008 265);    /* serin kemik, violet pull */
-  --color-paper-2:     oklch(94% 0.010 265);    /* hafif daha derin yüzey */
-  --color-paper-warm:  oklch(96% 0.006 75);     /* utility: sıcak beyaz */
-  --color-ink:         oklch(18% 0.014 265);    /* neredeyse siyah, serin */
-  --color-ink-2:       oklch(38% 0.012 265);    /* orta ton gri */
-  --color-muted:       oklch(55% 0.010 265);    /* soluk metin */
-  --color-accent:      oklch(46% 0.24 268);     /* derin violet-indigo */
-  --color-accent-deep: oklch(36% 0.22 268);     /* hover state */
-  --color-accent-2:    oklch(68% 0.16 18);      /* mercan — sadece verb landmark için */
-  --color-glow:        oklch(58% 0.22 268 / 0.28); /* indigo halo, prizma */
-  --color-paper-emit:  oklch(46% 0.24 268 / 0.03); /* canvas wash, hero */
+  /* ── Hallmark Hum — Vibrant Palette ──────────────── */
+  --color-paper:       oklch(98% 0.008 90);      /* güneşli sıcak krem */
+  --color-paper-2:     oklch(94.5% 0.014 90);    /* canlı krem yüzey */
+  --color-paper-warm:  oklch(96% 0.006 75);      /* utility: sıcak beyaz */
+  --color-ink:         oklch(19% 0.016 250);     /* derin koyu mürekkep */
+  --color-ink-2:       oklch(34% 0.014 250);     /* gövde metni */
+  --color-muted:       oklch(52% 0.012 250);     /* yardımcı metin */
+  --color-accent:      oklch(54% 0.22 245);      /* canlı elektrik mavi */
+  --color-accent-deep: oklch(44% 0.23 245);      /* hover state */
+  --color-accent-2:    oklch(64% 0.21 28);       /* canlı mercan-turuncu */
+  --color-glow:        oklch(54% 0.22 245 / 0.24);
+  --color-paper-emit:  oklch(54% 0.22 245 / 0.06);
 
   /* ── Rules & Grid ──────────────────────────────────── */
-  --color-rule:        oklch(18% 0.014 265 / 0.12);
-  --color-rule-2:      oklch(18% 0.014 265 / 0.06);
-  --rule-blueprint:    oklch(18% 0.014 265 / 0.05);  /* blueprint grid hairline */
-  --color-focus-ring:  oklch(46% 0.24 268);
+  --color-rule:        oklch(19% 0.016 250 / 0.12);
+  --color-rule-2:      oklch(19% 0.016 250 / 0.06);
+  --rule-blueprint:    oklch(54% 0.22 245 / 0.06);
+  --color-focus-ring:  oklch(54% 0.22 245);
 
   /* ── Typography ────────────────────────────────────── */
   --font-display: 'Instrument Serif', 'Tiempos Headline', ui-serif, Georgia, serif;

@@ -45,18 +45,72 @@ if settings.SENTRY_DSN:
 # get_generator is imported from src.generator as singleton (overridable in tests)
 
 
-# ── Lifecycle ─────────────────────────────────────────────────────────────────
+# ── Lifecycle & Warmup State ──────────────────────────────────────────────────
+
+import asyncio
+import time as _time
+
+_STARTUP_T0 = _time.monotonic()
+_startup_state = {
+    "ready": False,
+    "stage": "initializing",
+    "stage_label": "LawAgent AI sunucusu başlatılıyor...",
+    "progress": 10,
+    "estimated_remaining_sec": 35,
+    "error": None,
+}
+
+
+def _run_warmup_sync() -> None:
+    try:
+        _startup_state.update({
+            "stage": "loading_retriever",
+            "stage_label": "Mürşit-TR yapay zekâ modeli ve Qdrant veritabanı yükleniyor...",
+            "progress": 35,
+            "estimated_remaining_sec": 25,
+        })
+        get_retriever()
+
+        _startup_state.update({
+            "stage": "loading_generator",
+            "stage_label": "LLM yanıt ve atıf doğrulama motoru hazırlanıyor...",
+            "progress": 80,
+            "estimated_remaining_sec": 6,
+        })
+        get_generator()
+
+        _startup_state.update({
+            "ready": True,
+            "stage": "ready",
+            "stage_label": "LawAgent AI hazır",
+            "progress": 100,
+            "estimated_remaining_sec": 0,
+            "error": None,
+        })
+        log.info("[Startup] LawAgent AI modelleri ve RAG motoru hazır (v6.0).")
+    except Exception as exc:
+        _startup_state.update({
+            "ready": False,
+            "stage": "error",
+            "stage_label": f"Başlatma hatası: {exc}",
+            "estimated_remaining_sec": 0,
+            "error": str(exc),
+        })
+        log.exception(f"[Startup] Arka plan warmup hatası: {exc}")
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     check_admin_auth_at_startup()   # Production'da OAuth/Admin eksikse fail-fast
-    get_retriever()
-    get_generator()
     # Çalışma alanları ilk çalıştırmada varsayılan değerlerle doldur
     from src.admin.content_store import seed_default_practice_areas
     seed_default_practice_areas()
-    log.info("[Startup] LawAgent AI API başlatıldı (v6.0).")
+    # Ağır model ve Qdrant yüklemesini arka planda başlat (port hemen açılsın, /health yanıt versin)
+    warmup_task = asyncio.create_task(asyncio.to_thread(_run_warmup_sync))
+    log.info("[Startup] LawAgent AI API başlatıldı (v6.0) — modeller arka planda yükleniyor.")
     yield
+    if not warmup_task.done():
+        warmup_task.cancel()
     from src.generator import _retriever_instance
     if _retriever_instance and hasattr(_retriever_instance, "qdrant"):
         _retriever_instance.qdrant.close()
@@ -288,8 +342,22 @@ def create_application() -> FastAPI:
     # ── Health & Metrics ──────────────────────────────────────────────────────
     @app.get("/health", tags=["Health"])
     async def health():
-        """Hafif uptime denetim endpointi."""
-        return {"status": "ok", "version": "6.0"}
+        """Sunucu ve model yükleme aşamasını döndüren canlı durum endpointi."""
+        elapsed = int(_time.monotonic() - _STARTUP_T0)
+        rem = _startup_state["estimated_remaining_sec"]
+        if not _startup_state["ready"] and rem > 0:
+            # Geçen süreye göre kalan tahmini dinamik azalt (minimum 3 sn)
+            rem = max(3, rem - min(elapsed, rem - 3))
+        return {
+            "status": "ok" if _startup_state["ready"] else "warming",
+            "ready": _startup_state["ready"],
+            "stage": _startup_state["stage"],
+            "stage_label": _startup_state["stage_label"],
+            "progress": _startup_state["progress"],
+            "estimated_remaining_sec": 0 if _startup_state["ready"] else rem,
+            "elapsed_sec": elapsed,
+            "version": "6.0",
+        }
 
     @app.get("/metrics", tags=["Health"])
     async def metrics(gen: LegalGenerator = Depends(get_generator)):

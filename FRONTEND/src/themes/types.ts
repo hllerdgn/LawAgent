@@ -101,8 +101,9 @@ export interface ThemeConfig {
 }
 
 // ─── Hallmark Theme IDs ──────────────────────────────────────────────────────
-// Spec dosyası olan 5 tema (tam implementasyon)
+// Spec dosyası olan temalar (tam implementasyon)
 export type ImplementedThemeId =
+  | 'vantage'
   | 'lumen'
   | 'carnival'
   | 'cobalt'
@@ -132,6 +133,7 @@ export type HallmarkThemeId = ImplementedThemeId | PlannedThemeId;
 
 /** Tema adlarını client admin panelinde göstermek için */
 export const THEME_DISPLAY_NAMES: Record<ImplementedThemeId, string> = {
+  vantage:  'Vantage — Editoryal Hukuk Teması',
   lumen:    'Lumen — AI Araç Teması (Gece/Gündüz)',
   carnival: 'Carnival — Editoryal Maksimalist',
   cobalt:   'Cobalt — Kurumsal / Geliştirici',
@@ -139,4 +141,4 @@ export const THEME_DISPLAY_NAMES: Record<ImplementedThemeId, string> = {
   grid:     'Grid — İsviçre Tasarım Sistemi',
 };
 
-export const DEFAULT_THEME_ID: HallmarkThemeId = 'lumen';
+export const DEFAULT_THEME_ID: HallmarkThemeId = 'hum';

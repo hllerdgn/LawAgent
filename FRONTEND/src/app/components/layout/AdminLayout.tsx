@@ -64,15 +64,10 @@ export function AdminLayout() {
   }, [sidebarOpen]);
 
   const menuItems = [
-    { icon: LayoutDashboard, label: 'Dashboard', path: '/admin/dashboard', badge: 'AI Live' },
-    { icon: Cpu, label: 'Embedding Yönetimi', path: '/admin/dashboard/embedding', badge: 'Mürşit-TR' },
-    { icon: SlidersHorizontal, label: 'RAG Ayarları', path: '/admin/dashboard/rag-config', badge: 'Yeni' },
-    { icon: Activity, label: 'Değerlendirme & Metrikler', path: '/admin/dashboard/evaluation', badge: 'Token' },
-    { icon: FolderOpen, label: 'Şirket/Büro/Avukat Belgeleri', path: '/admin/dashboard/documents' },
-    { icon: Database, label: 'Corpus Yönetimi', path: '/admin/dashboard/scrape' },
-    { icon: Briefcase, label: 'Çalışma Alanları', path: '/admin/dashboard/practice-areas' },
-    { icon: FileText, label: 'Blog & İçerik', path: '/admin/dashboard/blog' },
-    { icon: MessageSquare, label: 'Müşteri Mesajları', path: '/admin/dashboard/messages' },
+    { icon: LayoutDashboard, label: 'Genel Bakış', path: '/admin/dashboard', badge: 'Özet' },
+    { icon: Cpu, label: 'AI & RAG Merkezi', path: '/admin/dashboard/ai-rag', badge: 'RAG' },
+    { icon: FolderOpen, label: 'Belgeler & Corpus', path: '/admin/dashboard/knowledge' },
+    { icon: FileText, label: 'Site İçeriği & Mesajlar', path: '/admin/dashboard/content' },
     { icon: Settings, label: 'Sistem Ayarları', path: '/admin/dashboard/settings' },
   ];
 
@@ -155,7 +150,10 @@ export function AdminLayout() {
             <ul className="space-y-1">
               {menuItems.map((item) => {
                 const Icon = item.icon;
-                const isActive = location.pathname === item.path;
+                const isActive =
+                  item.path === '/admin/dashboard'
+                    ? location.pathname === item.path
+                    : location.pathname.startsWith(item.path);
                 return (
                   <li key={item.path}>
                     <Link

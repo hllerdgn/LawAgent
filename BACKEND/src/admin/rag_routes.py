@@ -239,3 +239,73 @@ async def get_rag_usage(
 ):
     from src.admin.usage_store import list_usage
     return await run_in_threadpool(list_usage, limit, offset)
+
+
+@router.get("/rag/traces", summary="RAG pipeline trace kayitlarini listele")
+async def get_rag_traces(
+    limit: int = 50,
+    offset: int = 0,
+    _: str = Depends(verify_admin_session),
+):
+    from src.admin.trace_store import list_traces
+    return await run_in_threadpool(list_traces, limit, offset)
+
+
+@router.get("/rag/traces/{trace_id}", summary="RAG pipeline trace detayini getir")
+async def get_rag_trace_detail(
+    trace_id: str,
+    _: str = Depends(verify_admin_session),
+):
+    from src.admin.trace_store import get_trace
+    trace = await run_in_threadpool(get_trace, trace_id)
+    if trace is None:
+        raise HTTPException(status_code=404, detail="RAG trace bulunamadi.")
+    return trace
+
+
+@router.post("/rag/traces/{trace_id}/replay", summary="Bir sorguyu mevcut RAG ayarlariyla yeniden calistir")
+async def replay_rag_trace(
+    trace_id: str,
+    _: str = Depends(verify_admin_session),
+):
+    from src.admin.trace_store import get_trace
+    trace = await run_in_threadpool(get_trace, trace_id)
+    if trace is None:
+        raise HTTPException(status_code=404, detail="RAG trace bulunamadi.")
+
+    from src.generator import get_retriever
+    retriever = get_retriever()
+    diagnostics: Dict[str, Any] = {}
+    try:
+        chunks = await run_in_threadpool(
+            retriever.retrieve,
+            trace["rewritten_query"] or trace["original_query"],
+            7,
+            None,
+            diagnostics,
+        )
+    except Exception as exc:
+        log.exception(f"[RAG Replay] Retrieval hatasi: {exc}")
+        raise HTTPException(status_code=500, detail=f"Retrieval hatasi: {exc}")
+
+    return {
+        "trace_id": trace_id,
+        "query": trace["rewritten_query"] or trace["original_query"],
+        "diagnostics": diagnostics,
+        "chunks": [
+            {
+                "chunk_id": c.get("chunk_id"),
+                "law": c.get("law"),
+                "article_no": c.get("article_no"),
+                "source": c.get("source"),
+                "decision_id": c.get("decision_id"),
+                "text": (c.get("text") or "")[:500],
+                "skor": c.get("skor"),
+                "dense_score": c.get("dense_score"),
+                "bm25_score": c.get("bm25_score"),
+                "cross_score": c.get("cross_score"),
+                "boost_details": c.get("boost_details") or {},
+            }
+            for c in chunks
+        ],
+    }

@@ -359,3 +359,37 @@ async def delete_practice_area(area_id: str, _: str = Depends(verify_admin_sessi
 async def public_practice_areas():
     areas = content_store.list_practice_areas()
     return {"areas": areas, "total": len(areas)}
+
+
+@public_router.get("/public/stats", summary="Kamu sayfası canlı istatistikleri", tags=["Public"])
+async def public_stats():
+    areas = content_store.list_practice_areas()
+    indexed_articles = 2837
+    try:
+        from src.generator import _retriever_instance
+        if _retriever_instance and getattr(_retriever_instance, "corpus", None):
+            count = len(_retriever_instance.corpus)
+            if count > 0:
+                indexed_articles = count
+    except Exception:
+        pass
+
+    p50_latency_ms = 28
+    try:
+        from src.admin.usage_store import list_usage
+        usage = list_usage(limit=100, offset=0)
+        latencies = sorted(
+            int(item["latency_ms"])
+            for item in usage.get("items", [])
+            if item.get("latency_ms", 0) > 0
+        )
+        if latencies:
+            p50_latency_ms = latencies[len(latencies) // 2]
+    except Exception:
+        pass
+
+    return {
+        "practice_areas_count": len(areas),
+        "indexed_articles": indexed_articles,
+        "p50_latency_ms": p50_latency_ms,
+    }

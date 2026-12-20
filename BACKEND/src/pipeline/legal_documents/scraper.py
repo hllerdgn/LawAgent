@@ -55,10 +55,14 @@ _HEADERS = {
     "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
 }
 
-# Madde satırı kalıbı: "MADDE 1-", "Madde 23:", "MADDE 4 –" vb.
+# Madde satırı kalıbı: "MADDE 1-", "Geçici Madde 2-", "Ek Madde 1-" vb.
 _ARTICLE_PATTERN = re.compile(
-    r"^(MADDE|Madde)\s+(\d+)\s*[:\-–—]",
+    r"^(?:(GEÇİCİ|Geçici|EK|Ek)\s+)?(MADDE|Madde)\s+(\d+)\s*[:\-–—]",
     re.MULTILINE,
+)
+_TRAILING_TABLE_PATTERN = re.compile(
+    r"\n\s*(?:\d{4}\s+SAYILI\s+KANUNA\s+(?:EK\s+VE\s+DEĞİŞİKLİK\s+GETİREN\s+MEVZUAT|İŞLENEMEYEN\s+HÜKÜM)|YÜRÜRLÜĞE\s+GİRİŞ\s+TARİHLERİNİ\s+GÖSTERİR\s+TABLO)",
+    re.IGNORECASE,
 )
 
 
@@ -117,19 +121,31 @@ def _parse_pdf(pdf_bytes: bytes) -> tuple[str, list[dict]]:
                 law_name = line
                 break
 
+    # Kanun sonundaki yürürlük/değişiklik tablosunu ana metinden ayır (son maddeye karışmasın)
+    table_match = _TRAILING_TABLE_PATTERN.search(full_text)
+    if table_match:
+        full_text = full_text[: table_match.start()].strip()
+
     # Maddeleri kaba olarak böl
     articles = []
     splits = _ARTICLE_PATTERN.split(full_text)
-    # splits: [ön_metin, keyword, "1", metin1, keyword, "2", metin2, ...]
+    # splits: [ön_metin, prefix_opt, keyword, "1", metin1, prefix_opt, keyword, "2", metin2, ...]
     i = 1
-    while i + 2 <= len(splits):
-        madde_no = splits[i + 1].strip()
+    while i + 3 <= len(splits):
+        prefix = (splits[i] or "").strip().lower()
+        raw_no = splits[i + 2].strip()
+        if prefix.startswith("geçici") or prefix.startswith("gecici"):
+            madde_no = f"Gecici-{raw_no}"
+        elif prefix == "ek":
+            madde_no = f"Ek-{raw_no}"
+        else:
+            madde_no = raw_no
         # Ham metin — dipnotlar olduğu gibi kalır
-        metin_raw = (splits[i + 2] if i + 2 < len(splits) else "").strip()
+        metin_raw = (splits[i + 3] if i + 3 < len(splits) else "").strip()
 
         # İlk satır başlık parse önce yapılır, temizlik değil
         lines = metin_raw.splitlines()
-        if lines and not re.match(r"^(MADDE|Madde)", lines[0]):
+        if lines and not re.match(r"^(?:(?:GEÇİCİ|Geçici|EK|Ek)\s+)?(?:MADDE|Madde)", lines[0]):
             baslik = lines[0].strip()
             metin = "\n".join(lines[1:]).strip()
         else:
@@ -137,7 +153,7 @@ def _parse_pdf(pdf_bytes: bytes) -> tuple[str, list[dict]]:
             metin = metin_raw
 
         articles.append({"no": madde_no, "baslik": baslik, "metin": metin})
-        i += 3
+        i += 4
 
     log.info(f"[Scraper] {len(articles)} madde parse edildi (ham, dipnotlar dahil).")
     return law_name, articles

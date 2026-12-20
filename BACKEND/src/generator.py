@@ -27,6 +27,13 @@ from src.scope_checker import is_legal_query, is_in_scope_llm, get_route, KAPSAM
 from src.pipeline.documents.doc_store import list_documents
 from src.query_processor import is_ictihat_request, QueryIntentRouter, rewrite_query
 from src.admin.usage_store import record_usage as _record_usage
+from src.admin.trace_store import (
+    start_trace,
+    update_trace,
+    add_step,
+    add_chunks,
+    finalize_trace,
+)
 from services.prompts import (
     SISTEM_PROMPT_TEMPLATE as _SISTEM_PROMPT_TEMPLATE,
     ICTIHAT_PROMPT_TEMPLATE as _ICTIHAT_PROMPT_TEMPLATE,
@@ -334,10 +341,21 @@ class LegalGenerator:
         t0 = time.time()
         tracker = _new_usage_tracker()
         token = _ACTIVE_USAGE_TRACKER.set(tracker)
+        trace_id = start_trace(session_id, client_id, sorgu)
         try:
-            res = self._generate_impl(sorgu=sorgu, session_id=session_id, k=k, t0=t0)
+            res = self._generate_impl(
+                sorgu=sorgu,
+                session_id=session_id,
+                k=k,
+                t0=t0,
+                trace_id=trace_id,
+            )
         finally:
-            _ACTIVE_USAGE_TRACKER.reset(token)
+            try:
+                _ACTIVE_USAGE_TRACKER.reset(token)
+            except ValueError:
+                # Generator yield sınırları farklı asyncio executor context'lerinde çalışabilir
+                _ACTIVE_USAGE_TRACKER.set(None)
 
         latency_ms = res.get("sure_ms") or int((time.time() - t0) * 1000)
         models_used = tracker["models"] or ([MODEL_NAME] if tracker["llm_calls"] > 0 else ["none"])
@@ -354,7 +372,20 @@ class LegalGenerator:
         }
 
         if not res.get("error"):
+            grounded = None
+            hall_check = res.get("hallucination_check")
+            if isinstance(hall_check, dict):
+                grounded = hall_check.get("is_grounded")
             res["metadata"] = metadata
+            finalize_trace(
+                trace_id,
+                res.get("answer", ""),
+                status="completed",
+                grounded=grounded,
+                filtered=bool(res.get("filtered", False)),
+                total_ms=latency_ms,
+                metadata=metadata,
+            )
             log.info(
                 f"[Observability] query='{sorgu[:80]}' intent={res.get('intent')} "
                 f"model={model_label} prompt_tokens={tracker['prompt_tokens']} "
@@ -375,17 +406,35 @@ class LegalGenerator:
                 llm_calls=tracker["llm_calls"],
                 filtered=bool(res.get("filtered", False)),
             )
+        else:
+            finalize_trace(
+                trace_id,
+                res.get("answer", ""),
+                status=res.get("error") or "failed",
+                grounded=False,
+                filtered=True,
+                total_ms=latency_ms,
+                metadata=metadata,
+            )
 
         return res
 
     def _generate_impl(
-        self, sorgu: str, session_id: str, k: Optional[int], t0: float
+        self,
+        sorgu: str,
+        session_id: str,
+        k: Optional[int],
+        t0: float,
+        trace_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         sorgu_temiz = sorgu.lower().strip()
         history = self.memory.get_history(session_id)
 
         # 1. SELAMLAMA KONTROLÜ
         if sorgu_temiz in {"selam", "merhaba", "sa", "as", "günaydın", "iyi günler"}:
+            if trace_id:
+                add_step(trace_id, "greeting_check", "matched", {"query": sorgu}, {"greeting": True})
+                update_trace(trace_id, route="greeting", intent="GREETING")
             greeting = (
                 "Merhaba! Ben LawAgent AI. Türk Borçlar, Ticaret ve Tüketici Hukuku alanlarında size yardımcı olabilirim.\n\n"
                 "**Size nasıl yardımcı olabilirim? Örneğin şunları sorabilirsiniz:**\n"
@@ -405,6 +454,9 @@ class LegalGenerator:
         # 2. AŞAMA 2 KONTROLÜ (İçtihat talebi) – artık hukuki filtreden ÖNCE
         if is_ictihat_request(sorgu, history):
             log.info(f"[Aşama 2] İçtihat talebi yakalandı → session: {session_id}")
+            if trace_id:
+                add_step(trace_id, "ictihat_followup", "matched", {"query": sorgu}, {"route": "ictihat_detail"})
+                update_trace(trace_id, route="ictihat_detail", intent="ICTIHAT_DETAIL")
             return self._generate_ictihat_only(session_id)
 
         # Kayıtlı şirket dokümanlarını al
@@ -417,6 +469,17 @@ class LegalGenerator:
 
         # 3. ÖN KAPSAM VE ROTA KONTROLÜ — LLM ile rota belirleme (company / legal / out_of_scope)
         route = get_route(self.client, sorgu, call_groq_completion, company_titles)
+        add_step(trace_id, "scope_and_route", "completed", {"query": sorgu, "company_titles": company_titles}, {"route": route})
+        update_trace(trace_id, route=route)
+        if trace_id:
+            add_step(
+                trace_id,
+                "scope_and_route",
+                "completed",
+                {"query": sorgu, "company_titles": company_titles},
+                {"route": route},
+            )
+            update_trace(trace_id, route=route)
         if route == "out_of_scope":
             log.info(f"[Ön Filtre / Route] Kapsam dışı sorgu reddedildi: '{sorgu_temiz}'")
             self.memory.add_exchange(session_id, sorgu, _KAPSAM_DISI_YANITI)
@@ -433,6 +496,11 @@ class LegalGenerator:
             log.info(f"[Route] Şirket belgesi sorgusu yönlendirildi: '{sorgu_temiz}'")
             c_k = k or 5
             company_chunks = self.retriever.retrieve_company(sorgu, k=c_k)
+            add_step(trace_id, "company_document_retrieval", "completed", {"query": sorgu, "k": c_k}, {"chunk_count": len(company_chunks)})
+            add_chunks(trace_id, "company_dense", company_chunks, [str(c.get("chunk_id")) for c in company_chunks])
+            if trace_id:
+                add_step(trace_id, "company_document_retrieval", "completed", {"query": sorgu, "k": c_k}, {"chunk_count": len(company_chunks)})
+                add_chunks(trace_id, "company_dense", company_chunks, [str(c.get("chunk_id")) for c in company_chunks])
             if not company_chunks:
                 no_company_res = "Sorduğunuz konuyla ilgili şirket/avukat belgelerinde ilgili bir bilgi bulunamadı."
                 self.memory.add_exchange(session_id, sorgu, no_company_res)
@@ -483,9 +551,36 @@ class LegalGenerator:
                 f"concept={legal_analysis.concept_type} "
                 f"clarification={legal_analysis.requires_clarification}"
             )
+            if trace_id:
+                add_step(
+                    trace_id,
+                    "legal_intent",
+                    "completed",
+                    {"query": sorgu},
+                    {
+                        "domain": legal_analysis.domain,
+                        "intent": legal_analysis.intent,
+                        "role": legal_analysis.legal_role,
+                        "concept_type": legal_analysis.concept_type,
+                        "requires_clarification": legal_analysis.requires_clarification,
+                        "explicit_law": legal_analysis.explicit_law,
+                        "explicit_article": legal_analysis.explicit_article,
+                        "matched_signals": legal_analysis.matched_signals,
+                    },
+                )
+                update_trace(trace_id, intent=legal_analysis.intent)
 
             # Query rewrite
             yeni_sorgu = rewrite_query(self.client, sorgu, call_groq_completion)
+            if trace_id:
+                add_step(
+                    trace_id,
+                    "query_rewrite",
+                    "completed",
+                    {"original_query": sorgu},
+                    {"rewritten_query": yeni_sorgu, "changed": yeni_sorgu != sorgu},
+                )
+                update_trace(trace_id, rewritten_query=yeni_sorgu)
 
             # Retrieval (doğrudan madde sorgusunda history devre dışı)
             history_context = self.memory.get_context_string(session_id)
@@ -502,7 +597,59 @@ class LegalGenerator:
                     f"{history_context}{sorgu}".strip() if history_context else sorgu
                 )
 
-            chunks = self.retriever.retrieve(retrieval_sorgu, k=k)
+            retrieval_diagnostics: Dict[str, Any] = {}
+            t_retrieval = time.perf_counter()
+            chunks = self.retriever.retrieve(
+                retrieval_sorgu,
+                k=k,
+                query_category=legal_analysis.intent,
+                diagnostics=retrieval_diagnostics,
+            )
+            retrieval_ms = int((time.perf_counter() - t_retrieval) * 1000)
+            if trace_id:
+                add_step(
+                    trace_id,
+                    "dense_retrieval",
+                    "completed",
+                    {"query": retrieval_diagnostics.get("clean_query"), "top_k": self.retriever.cfg.TOP_K_DENSE},
+                    {"hits": retrieval_diagnostics.get("dense_hits", [])[:50], "count": len(retrieval_diagnostics.get("dense_hits", []))},
+                    retrieval_ms,
+                )
+                add_chunks(trace_id, "dense", retrieval_diagnostics.get("dense_hits", []))
+                add_step(
+                    trace_id,
+                    "sparse_bm25",
+                    "completed",
+                    {"query": retrieval_diagnostics.get("expanded_query"), "top_k": self.retriever.cfg.TOP_K_BM25},
+                    {"hits": retrieval_diagnostics.get("bm25_hits", [])[:50], "count": len(retrieval_diagnostics.get("bm25_hits", []))},
+                    0,
+                )
+                add_chunks(trace_id, "bm25", retrieval_diagnostics.get("bm25_hits", []))
+                add_step(
+                    trace_id,
+                    "hybrid_fusion",
+                    "completed",
+                    {"dense_count": len(retrieval_diagnostics.get("dense_hits", [])), "bm25_count": len(retrieval_diagnostics.get("bm25_hits", []))},
+                    retrieval_diagnostics.get("fusion", {}),
+                    0,
+                )
+                add_step(
+                    trace_id,
+                    "reranking_and_boosts",
+                    "completed",
+                    {"reranking": retrieval_diagnostics.get("reranking", {})},
+                    {
+                        "final_filter": retrieval_diagnostics.get("final_filter", {}),
+                        "reranked_count": len(retrieval_diagnostics.get("reranked_hits", [])),
+                    },
+                    0,
+                )
+                add_chunks(
+                    trace_id,
+                    "final",
+                    retrieval_diagnostics.get("final_hits", chunks),
+                    [str(c.get("chunk_id")) for c in chunks],
+                )
 
             # Hybrid Retrieval: Sadece sorguda şirket/avukat/büro sinyali varsa veya şirket dokümanı ismi geçiyorsa company_corpus'tan top-2 chunk eklenir
             is_hybrid_query = any(
@@ -552,6 +699,25 @@ class LegalGenerator:
 
             # Mevzuat veya Şirket Belgesi odaklı yapılandırılmış bağlam
             context_str, source_map = build_context(chunks)
+            if trace_id:
+                add_step(
+                    trace_id,
+                    "grounded_context",
+                    "completed",
+                    {"chunk_count": len(chunks)},
+                    {
+                        "source_map": {
+                            key: {
+                                "law": value.get("law"),
+                                "article_no": value.get("article_no"),
+                                "source": value.get("source"),
+                            }
+                            for key, value in source_map.items()
+                        },
+                        "context_chars": len(context_str),
+                    },
+                    0,
+                )
             if has_company_doc:
                 sistem_prompt = _SITE_SISTEM_PROMPT_TEMPLATE.format(context=context_str)
             else:
@@ -614,6 +780,24 @@ class LegalGenerator:
             )
             if not is_faithful and validation_warning:
                 yanit = yanit + f"\n\n{validation_warning}"
+            if trace_id:
+                add_step(
+                    trace_id,
+                    "citation_and_grounding_validation",
+                    "completed" if is_faithful else "warning",
+                    {"source_count": len(validated_sources), "answer_chars": len(yanit)},
+                    {
+                        "validated_source_count": len(validated_sources),
+                        "fully_grounded": is_grounded,
+                        "faithful": is_faithful,
+                        "warning": validation_warning,
+                        "citations": [
+                            {"kanun": s.get("kanun"), "madde": s.get("madde"), "citation_key": s.get("citation_key")}
+                            for s in validated_sources
+                        ],
+                    },
+                    0,
+                )
 
             log.info(
                 f"[Aşama 1] Başarılı: intent={intent}, k={k}, faithful={is_faithful}, sources={len(validated_sources)}"
@@ -665,11 +849,14 @@ class LegalGenerator:
         t0 = _time.time()
         tracker = _new_usage_tracker()
         token = _ACTIVE_USAGE_TRACKER.set(tracker)
+        trace_id = start_trace(session_id, client_id, sorgu)
         sorgu_temiz = sorgu.lower().strip()
         history = self.memory.get_history(session_id)
 
         # 1. Selamlama
         if sorgu_temiz in {"selam", "merhaba", "sa", "as", "günaydın", "iyi günler"}:
+            add_step(trace_id, "greeting_check", "matched", {"query": sorgu}, {"greeting": True})
+            update_trace(trace_id, route="greeting", intent="GREETING")
             greeting = (
                 "Merhaba! Ben LawAgent AI. Türk Borçlar, Ticaret ve Tüketici Hukuku "
                 "alanlarında size yardımcı olabilirim."
@@ -679,16 +866,20 @@ class LegalGenerator:
                 yield f"data: {ch}\n\n"
             meta = _json.dumps({"sources": [], "intent": "GREETING", "sure_ms": int((_time.time()-t0)*1000), "filtered": False}, ensure_ascii=False)
             yield f"data: [DONE]:{meta}\n\n"
+            finalize_trace(trace_id, greeting, status="completed", filtered=False, total_ms=int((_time.time()-t0)*1000))
             return
 
         # 2. İçtihat talebi
         if is_ictihat_request(sorgu, history):
+            add_step(trace_id, "ictihat_followup", "matched", {"query": sorgu}, {"route": "ictihat_detail"})
+            update_trace(trace_id, route="ictihat_detail", intent="ICTIHAT_DETAIL")
             result = self._generate_ictihat_only(session_id)
             answer = result.get("answer", "")
             for ch in answer:
                 yield f"data: {ch}\n\n"
             meta = _json.dumps({"sources": result.get("sources", []), "intent": "ICTIHAT_DETAIL", "sure_ms": int((_time.time()-t0)*1000), "filtered": False}, ensure_ascii=False)
             yield f"data: [DONE]:{meta}\n\n"
+            finalize_trace(trace_id, answer, status="completed", filtered=False, total_ms=int((_time.time()-t0)*1000))
             return
 
         # 3. Şirket dokümanları
@@ -701,18 +892,23 @@ class LegalGenerator:
 
         # 4. Route & Scope
         route = get_route(self.client, sorgu, call_groq_completion, company_titles)
+        add_step(trace_id, "scope_and_route", "completed", {"query": sorgu, "company_titles": company_titles}, {"route": route})
+        update_trace(trace_id, route=route)
         if route == "out_of_scope":
             self.memory.add_exchange(session_id, sorgu, _KAPSAM_DISI_YANITI)
             for ch in _KAPSAM_DISI_YANITI:
                 yield f"data: {ch}\n\n"
             meta = _json.dumps({"sources": [], "intent": "OUT_OF_SCOPE", "sure_ms": int((_time.time()-t0)*1000), "filtered": True}, ensure_ascii=False)
             yield f"data: [DONE]:{meta}\n\n"
+            finalize_trace(trace_id, _KAPSAM_DISI_YANITI, status="completed", filtered=True, total_ms=int((_time.time()-t0)*1000))
             return
 
         # 5. Şirket belgesi rotası
         if route == "company":
             c_k = k or 5
             company_chunks = self.retriever.retrieve_company(sorgu, k=c_k)
+            add_step(trace_id, "company_document_retrieval", "completed", {"query": sorgu, "k": c_k}, {"chunk_count": len(company_chunks)})
+            add_chunks(trace_id, "company_dense", company_chunks, [str(c.get("chunk_id")) for c in company_chunks])
             if not company_chunks:
                 msg = "Sorduğunuz konuyla ilgili şirket/avukat belgelerinde bilgi bulunamadı."
                 self.memory.add_exchange(session_id, sorgu, msg)
@@ -720,6 +916,7 @@ class LegalGenerator:
                     yield f"data: {ch}\n\n"
                 meta = _json.dumps({"sources": [], "intent": "COMPANY_DOCUMENTS", "sure_ms": int((_time.time()-t0)*1000), "filtered": False}, ensure_ascii=False)
                 yield f"data: [DONE]:{meta}\n\n"
+                finalize_trace(trace_id, msg, status="completed", filtered=False, total_ms=int((_time.time()-t0)*1000))
                 return
             self.memory.save_chunks(session_id, company_chunks)
             context_str, source_map = build_context(company_chunks)
@@ -744,6 +941,7 @@ class LegalGenerator:
             self.memory.add_exchange(session_id, sorgu, full_answer)
             meta = _json.dumps({"sources": validated_sources, "intent": "COMPANY_DOCUMENTS", "sure_ms": int((_time.time()-t0)*1000), "filtered": False}, ensure_ascii=False)
             yield f"data: [DONE]:{meta}\n\n"
+            finalize_trace(trace_id, full_answer, status="completed", filtered=False, total_ms=int((_time.time()-t0)*1000))
             return
 
         # 6. Hukuki mevzuat yolu
@@ -753,13 +951,45 @@ class LegalGenerator:
             legal_analysis = analyze_legal_query(sorgu)
             legal_role_ctx = build_legal_role_context(legal_analysis)
             concept_rule = get_concept_distinction_rule()
+            add_step(
+                trace_id,
+                "legal_intent",
+                "completed",
+                {"query": sorgu},
+                {
+                    "domain": legal_analysis.domain,
+                    "intent": legal_analysis.intent,
+                    "role": legal_analysis.legal_role,
+                    "concept_type": legal_analysis.concept_type,
+                    "requires_clarification": legal_analysis.requires_clarification,
+                    "explicit_law": legal_analysis.explicit_law,
+                    "explicit_article": legal_analysis.explicit_article,
+                    "matched_signals": legal_analysis.matched_signals,
+                },
+            )
+            update_trace(trace_id, intent=legal_analysis.intent)
             yeni_sorgu = rewrite_query(self.client, sorgu, call_groq_completion)
+            add_step(trace_id, "query_rewrite", "completed", {"original_query": sorgu}, {"rewritten_query": yeni_sorgu, "changed": yeni_sorgu != sorgu})
+            update_trace(trace_id, rewritten_query=yeni_sorgu)
             history_context = self.memory.get_context_string(session_id)
             direct_article_match = _re.search(r"(?:m\.|madde)?\s*\d+", sorgu, _re.IGNORECASE)
             retrieval_sorgu = sorgu if direct_article_match else (
                 f"{history_context}{sorgu}".strip() if history_context else sorgu
             )
-            chunks = self.retriever.retrieve(retrieval_sorgu, k=k)
+            retrieval_diagnostics: Dict[str, Any] = {}
+            chunks = self.retriever.retrieve(
+                retrieval_sorgu,
+                k=k,
+                query_category=legal_analysis.intent,
+                diagnostics=retrieval_diagnostics,
+            )
+            add_step(trace_id, "dense_retrieval", "completed", {"query": retrieval_diagnostics.get("clean_query"), "top_k": self.retriever.cfg.TOP_K_DENSE}, {"hits": retrieval_diagnostics.get("dense_hits", [])[:50], "count": len(retrieval_diagnostics.get("dense_hits", []))})
+            add_chunks(trace_id, "dense", retrieval_diagnostics.get("dense_hits", []))
+            add_step(trace_id, "sparse_bm25", "completed", {"query": retrieval_diagnostics.get("expanded_query"), "top_k": self.retriever.cfg.TOP_K_BM25}, {"hits": retrieval_diagnostics.get("bm25_hits", [])[:50], "count": len(retrieval_diagnostics.get("bm25_hits", []))})
+            add_chunks(trace_id, "bm25", retrieval_diagnostics.get("bm25_hits", []))
+            add_step(trace_id, "hybrid_fusion", "completed", {"dense_count": len(retrieval_diagnostics.get("dense_hits", [])), "bm25_count": len(retrieval_diagnostics.get("bm25_hits", []))}, retrieval_diagnostics.get("fusion", {}))
+            add_step(trace_id, "reranking_and_boosts", "completed", {"reranking": retrieval_diagnostics.get("reranking", {})}, {"final_filter": retrieval_diagnostics.get("final_filter", {})})
+            add_chunks(trace_id, "final", retrieval_diagnostics.get("final_hits", chunks), [str(c.get("chunk_id")) for c in chunks])
             is_hybrid_query = any(
                 kw in sorgu.lower()
                 for kw in ["avukat", "şirket", "büro", "müvekkil", "danışman"]
@@ -788,9 +1018,27 @@ class LegalGenerator:
                     yield f"data: {ch}\n\n"
                 meta = _json.dumps({"sources": [], "intent": "OUT_OF_SCOPE", "sure_ms": int((_time.time()-t0)*1000), "filtered": False}, ensure_ascii=False)
                 yield f"data: [DONE]:{meta}\n\n"
+                finalize_trace(trace_id, msg, status="completed", filtered=True, total_ms=int((_time.time()-t0)*1000))
                 return
             self.memory.save_chunks(session_id, chunks)
             context_str, source_map = build_context(chunks)
+            add_step(
+                trace_id,
+                "grounded_context",
+                "completed",
+                {"chunk_count": len(chunks)},
+                {
+                    "source_map": {
+                        key: {
+                            "law": value.get("law"),
+                            "article_no": value.get("article_no"),
+                            "source": value.get("source"),
+                        }
+                        for key, value in source_map.items()
+                    },
+                    "context_chars": len(context_str),
+                },
+            )
             if has_company_doc:
                 sistem_prompt = _SITE_SISTEM_PROMPT_TEMPLATE.format(context=context_str)
             else:
@@ -810,7 +1058,6 @@ class LegalGenerator:
                         temperature=0.1,
                         max_tokens=2500,
                         stream=True,
-                        stream_options={"include_usage": True},
                     )
                     stream_usage = None
                     for chunk in stream:
@@ -823,7 +1070,8 @@ class LegalGenerator:
                             delta = chunk.choices[0].delta.content or ""
                             if delta:
                                 full_answer += delta
-                                yield f"data: {delta}\n\n"
+                                # Standart SSE multi-line encoding: \n karakterlerinin kaybolmaması için
+                                yield "".join(f"data: {part}\n" for part in delta.split("\n")) + "\n"
                     stream_latency_ms = int((_time.perf_counter() - t_stream_start) * 1000)
                     _track_usage(model, stream_usage, stream_latency_ms)
                     stream_ok = True
@@ -840,6 +1088,18 @@ class LegalGenerator:
             full_answer = full_post_process(full_answer)
             _, validated_sources, is_grounded = validate_and_extract_citations(full_answer, source_map, fallback_chunks=chunks)
             is_faithful, validation_warning, _ = self.hallucination_validator.validate_faithfulness(full_answer, chunks)
+            add_step(
+                trace_id,
+                "citation_and_grounding_validation",
+                "completed" if is_faithful else "warning",
+                {"source_count": len(validated_sources), "answer_chars": len(full_answer)},
+                {
+                    "validated_source_count": len(validated_sources),
+                    "fully_grounded": is_grounded,
+                    "faithful": is_faithful,
+                    "warning": validation_warning,
+                },
+            )
             self.memory.add_exchange(session_id, sorgu, full_answer)
             total_ms = int((_time.time() - t0) * 1000)
             models_used = tracker["models"] or [MODEL_NAME]
@@ -881,6 +1141,15 @@ class LegalGenerator:
                 "metadata": metadata,
             }, ensure_ascii=False)
             yield f"data: [DONE]:{meta}\n\n"
+            finalize_trace(
+                trace_id,
+                full_answer,
+                status="completed",
+                grounded=is_grounded,
+                filtered=False,
+                total_ms=total_ms,
+                metadata=metadata,
+            )
         except RateLimitError:
             yield "data: [ERROR]:Şu an çok fazla istek var, lütfen biraz bekleyin.\n\n"
         except APITimeoutError:
@@ -889,7 +1158,11 @@ class LegalGenerator:
             log.exception(f"[Stream] Kritik Hata: {e}")
             yield "data: [ERROR]:Teknik bir aksaklık oluştu.\n\n"
         finally:
-            _ACTIVE_USAGE_TRACKER.reset(token)
+            try:
+                _ACTIVE_USAGE_TRACKER.reset(token)
+            except ValueError:
+                # Generator yield sınırları farklı asyncio executor context'lerinde çalışabilir
+                _ACTIVE_USAGE_TRACKER.set(None)
 
 
 # Singleton Generator

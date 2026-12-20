@@ -5,6 +5,11 @@
 
 import React from "react";
 import { Link } from "react-router-dom";
+import {
+  fetchPublicPracticeAreas,
+  fetchPublicStats,
+  type PublicStats,
+} from "../../api/contentApi";
 
 /* ── Meter bar heights — gaussian envelope ───────────────────────────────────── */
 const METER_BARS = Array.from({ length: 64 }, (_, i) => {
@@ -326,29 +331,65 @@ export function HomePage() {
     return DEFAULT_PRACTICE_AREAS;
   });
 
+  const [publicStats, setPublicStats] = React.useState<PublicStats>({
+    practice_areas_count: DEFAULT_PRACTICE_AREAS.length,
+    indexed_articles: 2837,
+    p50_latency_ms: 28,
+  });
+
   React.useEffect(() => {
+    let cancelled = false;
+
+    const mapRemoteAreas = (items: any[]) =>
+      items.map((item: any, idx: number) => ({
+        slug: item.slug || `alan-${item.id}`,
+        code: "MEVZUAT",
+        label: `${String(idx + 1).padStart(2, "0")} · ${item.title.toUpperCase()}`,
+        title: item.title.toLowerCase(),
+        sub: "güncel mevzuat normu",
+        body: (item.description || "").toLowerCase(),
+        stat: "indekslendi",
+      }));
+
+    const loadPublicData = async () => {
+      try {
+        const [areasRes, statsRes] = await Promise.allSettled([
+          fetchPublicPracticeAreas(),
+          fetchPublicStats(),
+        ]);
+
+        if (cancelled) return;
+
+        if (areasRes.status === "fulfilled" && Array.isArray(areasRes.value.areas) && areasRes.value.areas.length > 0) {
+          setPracticeAreas(mapRemoteAreas(areasRes.value.areas));
+        }
+
+        if (statsRes.status === "fulfilled" && statsRes.value) {
+          setPublicStats(statsRes.value);
+        }
+      } catch {
+        // Offline / fallback durumunda mevcut state korunur
+      }
+    };
+
     const handleUpdate = () => {
+      loadPublicData();
       try {
         const saved = localStorage.getItem("lawagent_practice_areas");
         if (saved) {
           const parsed = JSON.parse(saved);
-          setPracticeAreas(
-            parsed.map((item: any, idx: number) => ({
-              slug: item.slug || `alan-${item.id}`,
-              code: "MEVZUAT",
-              label: `0${idx + 1} · ${item.title.toUpperCase()}`,
-              title: item.title.toLowerCase(),
-              sub: "güncel mevzuat normu",
-              body: item.description.toLowerCase(),
-              stat: "indekslendi",
-            })),
-          );
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setPracticeAreas(mapRemoteAreas(parsed));
+          }
         }
-      } catch (e) {}
+      } catch {}
     };
+
+    loadPublicData();
     window.addEventListener("storage", handleUpdate);
     window.addEventListener("lawagent_practice_areas_updated", handleUpdate);
     return () => {
+      cancelled = true;
       window.removeEventListener("storage", handleUpdate);
       window.removeEventListener(
         "lawagent_practice_areas_updated",
@@ -406,7 +447,9 @@ export function HomePage() {
         aria-label="sistem sinyal okuyucu"
         aria-hidden="true"
       >
-        <span className="lumen-meter__label">KAYNAK · 2837 MADDE</span>
+        <span className="lumen-meter__label">
+          KAYNAK · {publicStats.indexed_articles} MADDE
+        </span>
         <div className="lumen-meter__bars">
           {METER_BARS.map((h, i) => (
             <span
@@ -419,7 +462,9 @@ export function HomePage() {
             />
           ))}
         </div>
-        <span className="lumen-meter__label">YANIT · 28 MS</span>
+        <span className="lumen-meter__label">
+          YANIT · {publicStats.p50_latency_ms} MS
+        </span>
       </aside>
 
       {/* ── Three-Stat Row ────────────────────────────────────────────────── */}
@@ -428,18 +473,18 @@ export function HomePage() {
         aria-label="platform istatistikleri"
       >
         <div className="lumen-stat">
-          <span className="lumen-stat__num">%99.4</span>
-          <span className="lumen-stat__label">mevzuat doğruluğu</span>
+          <span className="lumen-stat__num">{practiceAreas.length}</span>
+          <span className="lumen-stat__label">temel kanun &amp; alan</span>
         </div>
         <div className="lumen-stat__divider" aria-hidden="true" />
         <div className="lumen-stat">
-          <span className="lumen-stat__num">7/24</span>
-          <span className="lumen-stat__label">anlık yanıt</span>
+          <span className="lumen-stat__num">{publicStats.indexed_articles}</span>
+          <span className="lumen-stat__label">indekslenen madde</span>
         </div>
         <div className="lumen-stat__divider" aria-hidden="true" />
         <div className="lumen-stat">
-          <span className="lumen-stat__num">RAG</span>
-          <span className="lumen-stat__label">vektör indeks</span>
+          <span className="lumen-stat__num">{publicStats.p50_latency_ms} ms</span>
+          <span className="lumen-stat__label">p50 yanıt süresi</span>
         </div>
       </section>
 

@@ -42,6 +42,7 @@ export function AdminPracticeAreas() {
       const updated = await updatePracticeArea(id, editForm);
       setAreas(prev => prev.map(a => a.id === id ? updated : a));
       setIsEditing(null);
+      window.dispatchEvent(new CustomEvent('lawagent_practice_areas_updated'));
     } catch (e: any) {
       alert('Güncelleme hatası: ' + e.message);
     } finally {
@@ -54,6 +55,7 @@ export function AdminPracticeAreas() {
     try {
       await deletePracticeArea(id);
       setAreas(prev => prev.filter(a => a.id !== id));
+      window.dispatchEvent(new CustomEvent('lawagent_practice_areas_updated'));
     } catch (e: any) {
       alert('Silme hatası: ' + e.message);
     }
@@ -70,6 +72,7 @@ export function AdminPracticeAreas() {
       });
       setAreas(prev => [...prev, created]);
       handleEdit(created);
+      window.dispatchEvent(new CustomEvent('lawagent_practice_areas_updated'));
     } catch (e: any) {
       alert('Oluşturma hatası: ' + e.message);
     }

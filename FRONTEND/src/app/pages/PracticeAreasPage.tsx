@@ -1,5 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
+import { fetchPublicPracticeAreas } from "../../api/contentApi";
 
 const AREAS = [
   {
@@ -68,24 +69,43 @@ export function PracticeAreasPage() {
   });
 
   React.useEffect(() => {
+    let cancelled = false;
+    const mapAreas = (parsed: any[]) =>
+      parsed.map((item: any, idx: number) => ({
+        slug: item.slug || `alan-${item.id}`,
+        label: `${String(idx + 1).padStart(2, '0')} · ${item.title.toUpperCase()}`,
+        title: item.title.toLowerCase(),
+        sub: 'güncel mevzuat normu',
+        body: (item.description || '').toLowerCase(),
+      }));
+
+    const loadRemote = async () => {
+      try {
+        const res = await fetchPublicPracticeAreas();
+        if (!cancelled && Array.isArray(res.areas) && res.areas.length > 0) {
+          setAreas(mapAreas(res.areas));
+        }
+      } catch {}
+    };
+
     const handleUpdate = () => {
+      loadRemote();
       try {
         const saved = localStorage.getItem('lawagent_practice_areas');
         if (saved) {
           const parsed = JSON.parse(saved);
-          setAreas(parsed.map((item: any, idx: number) => ({
-            slug: item.slug || `alan-${item.id}`,
-            label: `0${idx + 1} · ${item.title.toUpperCase()}`,
-            title: item.title.toLowerCase(),
-            sub: 'güncel mevzuat normu',
-            body: item.description.toLowerCase(),
-          })));
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setAreas(mapAreas(parsed));
+          }
         }
       } catch (e) {}
     };
+
+    loadRemote();
     window.addEventListener('storage', handleUpdate);
     window.addEventListener('lawagent_practice_areas_updated', handleUpdate);
     return () => {
+      cancelled = true;
       window.removeEventListener('storage', handleUpdate);
       window.removeEventListener('lawagent_practice_areas_updated', handleUpdate);
     };

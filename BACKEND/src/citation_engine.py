@@ -23,6 +23,101 @@ def get_canonical_law_title(law_code: str) -> str:
     return CANONICAL_LAW_NAMES.get(code_clean, law_code or "Mevzuat")
 
 
+def clean_source_excerpt(
+    text: str,
+    max_len: Optional[int] = None,
+    article_no: Optional[str] = None,
+) -> str:
+    """Kaynak metninden '[Bağlam: ...]' ön ekini ve sondaki yarım/sonraki madde overlap kuyruğunu temizler."""
+    if not text:
+        return ""
+    cleaned = re.sub(
+        r"^\s*\[Bağlam:[^\]]*\]\s*[-–—:]?\s*",
+        "",
+        text.strip(),
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(r"^\s*[-–—]+\s*", "", cleaned).strip()
+
+    # Kendi madde numarası dışındaki bir sonraki açık MADDE başlığından sonrasını kes
+    if article_no:
+        art_clean = str(article_no).strip()
+        next_art_match = re.search(
+            rf"\s+(?:MADDE|Madde)\s+(?!{re.escape(art_clean)}\b)\d+\s*[-–—:]",
+            cleaned,
+        )
+        if next_art_match and next_art_match.start() > 40:
+            cleaned = cleaned[: next_art_match.start()].strip()
+
+    # Sondaki bir sonraki maddeye ait başlık/alt-başlık overlap zincirini temizle
+    # Ör: "... bağlılıktan kurtulur. 2. Süresiz öneri a. Hazır olanlar arasında"
+    # veya "... hükümler saklıdır. II. Öneri ve kabul 1. Süreli öneri"
+    cleaned = re.sub(
+        r"(?:\s+(?:[IVXLCDM]+\.|[A-Za-zÇĞİÖŞÜçğıöşü]\.|\d+\.)\s+[^\n.!?]{1,80})+$",
+        "",
+        cleaned,
+    ).strip()
+
+    # Sonda nokta/ünlem/soru işaretiyle bitmeyen kalan yarım cümle/kelime varsa son noktada kes
+    if cleaned and cleaned[-1] not in ".!?\"”')":
+        last_dot = cleaned.rfind(".")
+        if last_dot > 40 and len(cleaned) - last_dot <= 140:
+            cleaned = cleaned[: last_dot + 1].strip()
+
+    if max_len is None or len(cleaned) <= max_len:
+        return cleaned
+
+    sliced = cleaned[:max_len]
+    last_dot = sliced.rfind(".")
+    if last_dot >= int(max_len * 0.55):
+        return sliced[: last_dot + 1].strip()
+    last_space = sliced.rfind(" ")
+    if last_space > 40:
+        return sliced[:last_space].rstrip(" ,;:-") + "…"
+    return sliced.strip() + "…"
+
+
+def _merge_article_chunks(primary_chunk: Dict, all_chunks: Optional[List[Dict]]) -> str:
+    """Aynı kanun ve maddeye ait birden fazla chunk varsa overlap'i temizleyerek tam metni birleştirir."""
+    primary_text = clean_source_excerpt(primary_chunk.get("text", ""))
+    if not all_chunks or str(primary_chunk.get("source", "")).lower() == "company_document":
+        return primary_text
+
+    law = str(primary_chunk.get("law") or "").strip().upper()
+    art_no = str(primary_chunk.get("article_no") or "").strip()
+    if not law or not art_no:
+        return primary_text
+
+    same_art_texts: List[str] = []
+    seen_texts = set()
+    for c in [primary_chunk, *all_chunks]:
+        if str(c.get("law") or "").strip().upper() == law and str(c.get("article_no") or "").strip() == art_no:
+            t = clean_source_excerpt(c.get("text", ""))
+            if t and t not in seen_texts:
+                seen_texts.add(t)
+                same_art_texts.append(t)
+
+    if len(same_art_texts) <= 1:
+        return primary_text
+
+    merged = same_art_texts[0]
+    for nxt in same_art_texts[1:]:
+        if nxt in merged:
+            continue
+        # Overlap kontrolü: merged'in sonu ile nxt'nin başı çakışıyor mu?
+        overlap_len = 0
+        max_check = min(len(merged), len(nxt), 200)
+        for k in range(max_check, 15, -1):
+            if merged.endswith(nxt[:k]):
+                overlap_len = k
+                break
+        if overlap_len > 0:
+            merged = merged + nxt[overlap_len:]
+        else:
+            merged = merged + "\n\n" + nxt
+    return merged
+
+
 def build_grounded_context(chunks: List[Dict], source_filter: Optional[str] = None) -> Tuple[str, Dict[str, Dict]]:
     """
     Retrieved chunk listesini yapılandırılmış XML formatına dönüştürür ve
@@ -65,12 +160,13 @@ def build_grounded_context(chunks: List[Dict], source_filter: Optional[str] = No
             law_raw = c.get("law", "Mevzuat")
             law_full = get_canonical_law_title(law_raw)
             art_no = str(c.get("article_no", "")).strip()
+            clean_body = clean_source_excerpt(c.get("text", ""), article_no=art_no or None)
             lines.append(
                 f"[KAYNAK {key}]\n"
                 f"Tür: Kanun Maddesi\n"
                 f"Kanun: {law_full} ({law_raw})\n"
                 f"Madde: {art_no if art_no else 'Genel Hüküm'}\n"
-                f"Metin: {c.get('text', '').strip()}"
+                f"Metin: {clean_body}"
             )
             
         lines.append("")  # Boşluk
@@ -117,7 +213,7 @@ def validate_and_extract_citations(
                 validated_sources.append({
                     "kanun": get_canonical_law_title(law_name) if str(chunk.get("source", "")).lower() != "company_document" else law_name,
                     "madde": art_no,
-                    "ozet": chunk.get("text", "")[:300],
+                    "ozet": _merge_article_chunks(chunk, fallback_chunks),
                     "citation_key": tag,
                 })
         else:
@@ -141,7 +237,7 @@ def validate_and_extract_citations(
                     validated_sources.append({
                         "kanun": get_canonical_law_title(law_name) if str(c.get("source", "")).lower() != "company_document" else law_name,
                         "madde": c_art,
-                        "ozet": c.get("text", "")[:300],
+                        "ozet": _merge_article_chunks(c, fallback_chunks),
                         "citation_key": "auto_matched",
                     })
                     
@@ -162,7 +258,7 @@ def validate_and_extract_citations(
                 validated_sources.append({
                     "kanun": get_canonical_law_title(law_name) if str(c.get("source", "")).lower() != "company_document" else law_name,
                     "madde": art_no,
-                    "ozet": c.get("text", "")[:300],
+                    "ozet": _merge_article_chunks(c, fallback_chunks),
                     "citation_key": "top_retrieved",
                 })
             

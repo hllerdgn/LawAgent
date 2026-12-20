@@ -246,6 +246,38 @@ def _ensure_collection(client: QdrantClient, vector_size: int, reset: bool) -> N
         log.info(f"Collection mevcut: {COLLECTION_NAME} ({count} kayıt)")
 
 
+def sanitize_chunk_metadata(chunk: Dict[str, Any]) -> Tuple[str, str]:
+    """Qdrant'a yazılmadan önce chunk metnine göre (article_no, chunk_kind) doğrular."""
+    art = str(chunk.get("article_no", "") or "").strip()
+    source = str(chunk.get("source", "") or "").lower()
+    if source != "mevzuat":
+        return art, source or "document"
+
+    txt = str(chunk.get("text", "") or "").strip()
+    body = re.sub(r"^\s*\[Bağlam:[^\]]*\]\s*[-–—:]?\s*", "", txt, flags=re.IGNORECASE).strip()
+    body = re.sub(r"^\s*[-–—]+\s*", "", body).strip()
+    upper = body.upper()
+    low = body.lower()
+
+    if re.match(r"^\[\d+\]\s*", body):
+        return "dipnot", "footnote"
+    if (
+        upper.startswith("6098 SAYILI KANUNA EK")
+        or upper.startswith("6102 SAYILI KANUNA EK")
+        or upper.startswith("6100 SAYILI KANUNA EK")
+        or upper.startswith("6502 SAYILI KANUNA EK")
+        or "YÜRÜRLÜĞE GİRİŞ TARİHLERİNİ GÖSTERİR TABLO" in upper[:180]
+    ):
+        return "yururluk_tablosu", "table"
+    if not art.lower().startswith("gecici") and (
+        "geçici madde" in low[:180]
+        or re.match(r"^tarihinde\s+\d+\s+geçici", low)
+    ):
+        return (f"Gecici-{art}" if art else "Gecici"), "temporary_article"
+
+    return art, ("temporary_article" if art.lower().startswith("gecici") else "article")
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # VERİ TABANI OLUŞTURMA (EMBED CORPUS)
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -300,23 +332,26 @@ def embed_corpus(
         # Vektörleri hesapla
         vecs = embedder.encode(enriched_texts, batch_size=batch_size)
 
-        points = [
-            qmodels.PointStruct(
-                id=_chunk_id_to_uint64(c["chunk_id"]),
-                vector=vecs[idx],
-                payload={
-                    "chunk_id": c.get("chunk_id", ""),
-                    "text": c.get("text", ""),
-                    "law": c.get("law", ""),
-                    "article_no": c.get("article_no", ""),
-                    "source": c.get("source", ""),
-                    "decision_id": c.get("decision_id", ""),
-                    "token_len": c.get("token_len", 0),
-                    "atiflar": c.get("atiflar", [])
-                },
+        points = []
+        for idx, c in enumerate(batch):
+            clean_art, chunk_kind = sanitize_chunk_metadata(c)
+            points.append(
+                qmodels.PointStruct(
+                    id=_chunk_id_to_uint64(c["chunk_id"]),
+                    vector=vecs[idx],
+                    payload={
+                        "chunk_id": c.get("chunk_id", ""),
+                        "text": c.get("text", ""),
+                        "law": c.get("law", ""),
+                        "article_no": clean_art,
+                        "chunk_kind": chunk_kind,
+                        "source": c.get("source", ""),
+                        "decision_id": c.get("decision_id", ""),
+                        "token_len": c.get("token_len", 0),
+                        "atiflar": c.get("atiflar", []),
+                    },
+                )
             )
-            for idx, c in enumerate(batch)
-        ]
         
         # Qdrant'a yükle (Retry korumalı)
         qdrant_retry(client.upsert, collection_name=COLLECTION_NAME, points=points)

@@ -3,7 +3,7 @@ import type { ClientConfig } from './types';
 export const DEFAULT_CLIENT: ClientConfig = {
   id: 'lawagent-demo',
   name: 'LawAgent AI',
-  themeId: 'lumen',
+  themeId: 'hum',
   welcomeMessage: 'Merhaba! LawAgent AI hukuki asistanına hoş geldiniz. Size nasıl yardımcı olabilirim?',
   description: 'Türk Hukuku Yapay Zekâ Asistanı',
   contactInfo: {

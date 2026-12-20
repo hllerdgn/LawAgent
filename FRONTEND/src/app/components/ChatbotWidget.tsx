@@ -348,6 +348,28 @@ function useTypewriter(text: string, speed = 15, shouldStop = false) {
 }
 
 // ---------- BOT MESSAGE CONTENT ----------
+function normalizeMarkdownForDisplay(raw: string): string {
+  if (!raw) return "";
+  return raw
+    // Olası [Bağlam: ...] sızıntılarını temizle
+    .replace(/\[Bağlam:[^\]]*\]\s*[-–—:]?\s*/gi, "")
+    // Başlıkların önünde boş satır olduğundan emin ol
+    .replace(/([^\n])\n?(#{1,4}\s+)/g, "$1\n\n$2")
+    // Ayırıcı çizgilerin (---) etrafını temizle
+    .replace(/([^\n])---([^\n])/g, "$1\n\n---\n\n$2")
+    .replace(/^---([^\n-])/gm, "---\n\n$1")
+    // [K1], [K2] gibi atıf etiketlerini belirgin rozet olarak render etmek için backtick içine al (zaten backtick'te değilse)
+    .replace(/(?<!`)\[(K\d+)\](?!`)/g, "`[$1]`");
+}
+
+function cleanSourceSummary(ozet: string): string {
+  if (!ozet) return "";
+  return ozet
+    .replace(/^\s*\[Bağlam:[^\]]*\]\s*[-–—:]?\s*/gi, "")
+    .replace(/^\s*[-–—]+\s*/, "")
+    .trim();
+}
+
 const BotMessageContent = ({
   content,
   enableTypewriter = true,
@@ -364,47 +386,155 @@ const BotMessageContent = ({
     15,
     shouldStopTyping,
   );
-  const displayText = enableTypewriter ? displayed : content;
+  const rawDisplayText = enableTypewriter ? displayed : content;
+  const displayText = normalizeMarkdownForDisplay(rawDisplayText);
 
   useEffect(() => {
     onTypingStatusChange?.(isTyping);
   }, [isTyping, onTypingStatusChange]);
 
   return (
-    <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
-      components={{
-        h3: ({ children }) => (
-          <h3 className="font-semibold text-[#0B1F3B] text-sm mt-2 mb-1">
-            {children}
-          </h3>
-        ),
-        p: ({ children }) => (
-          <p className="mb-2 leading-relaxed text-[13px] last:mb-0">
-            {children}
-          </p>
-        ),
-        strong: ({ children }) => (
-          <strong className="font-semibold text-[#0B1F3B]">{children}</strong>
-        ),
-        li: ({ children }) => (
-          <li className="ml-4 list-disc text-[13px]">{children}</li>
-        ),
-        ul: ({ children }) => <ul className="mb-2">{children}</ul>,
-        a: ({ href, children }) => (
-          <a
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-[#C89C5D] underline hover:opacity-80 font-semibold"
-          >
-            {children}
-          </a>
-        ),
-      }}
-    >
-      {displayText}
-    </ReactMarkdown>
+    <div className="lawagent-markdown">
+      <style>{`
+        .lawagent-markdown li::marker {
+          color: var(--color-accent);
+          font-weight: 600;
+        }
+        .lawagent-markdown tbody tr:nth-child(even) {
+          background-color: color-mix(in oklch, var(--color-paper-2) 55%, transparent);
+        }
+        .lawagent-markdown tbody tr:hover {
+          background-color: color-mix(in oklch, var(--color-accent) 6%, transparent);
+        }
+      `}</style>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          h1: ({ children }) => (
+            <h1
+              className="font-semibold text-[16px] mt-4 mb-2.5 pb-1.5 border-b"
+              style={{ color: "var(--color-ink)", borderColor: "var(--color-rule)", fontFamily: "var(--font-display)" }}
+            >
+              {children}
+            </h1>
+          ),
+          h2: ({ children }) => (
+            <h2
+              className="font-semibold text-[15px] mt-4 mb-2 pb-1 border-b"
+              style={{ color: "var(--color-ink)", borderColor: "var(--color-rule)", fontFamily: "var(--font-display)" }}
+            >
+              {children}
+            </h2>
+          ),
+          h3: ({ children }) => (
+            <h3
+              className="font-semibold text-[13.5px] mt-3.5 mb-1.5 pl-2.5 border-l-2"
+              style={{ color: "var(--color-ink)", borderColor: "var(--color-accent)" }}
+            >
+              {children}
+            </h3>
+          ),
+          h4: ({ children }) => (
+            <h4
+              className="font-semibold text-[12.5px] uppercase tracking-wide mt-3 mb-1.5"
+              style={{ color: "var(--color-accent)", fontFamily: "var(--font-label)" }}
+            >
+              {children}
+            </h4>
+          ),
+          p: ({ children }) => (
+            <p className="mb-2.5 leading-[1.68] text-[13.5px] last:mb-0" style={{ color: "var(--color-ink-2)" }}>
+              {children}
+            </p>
+          ),
+          strong: ({ children }) => (
+            <strong className="font-semibold" style={{ color: "var(--color-ink)" }}>{children}</strong>
+          ),
+          ul: ({ children }) => <ul className="mb-3 pl-5 space-y-1.5 list-disc">{children}</ul>,
+          ol: ({ children }) => <ol className="mb-3 pl-5 space-y-1.5 list-decimal">{children}</ol>,
+          li: ({ children }) => (
+            <li className="text-[13.5px] leading-[1.62] pl-0.5" style={{ color: "var(--color-ink-2)" }}>{children}</li>
+          ),
+          hr: () => <hr className="my-3.5 border-0 border-t" style={{ borderColor: "var(--color-rule)" }} />,
+          blockquote: ({ children }) => (
+            <blockquote
+              className="my-3 px-3.5 py-2.5 rounded-r-lg border-l-[3px] text-[13px]"
+              style={{
+                borderColor: "var(--color-accent)",
+                background: "var(--color-paper-2)",
+                color: "var(--color-ink-2)",
+              }}
+            >
+              {children}
+            </blockquote>
+          ),
+          table: ({ children }) => (
+            <div
+              className="my-3 overflow-x-auto rounded-xl border"
+              style={{ borderColor: "var(--color-rule)", boxShadow: "var(--shadow-card)" }}
+            >
+              <table className="w-full text-left border-collapse text-[12px]">{children}</table>
+            </div>
+          ),
+          thead: ({ children }) => (
+            <thead style={{ background: "var(--color-paper-2)", color: "var(--color-ink)" }}>{children}</thead>
+          ),
+          th: ({ children }) => (
+            <th
+              className="px-3 py-2.5 font-semibold border-b text-[11px] uppercase tracking-wider"
+              style={{ borderColor: "var(--color-rule)", fontFamily: "var(--font-label)" }}
+            >
+              {children}
+            </th>
+          ),
+          td: ({ children }) => (
+            <td
+              className="px-3 py-2 border-b align-top leading-relaxed"
+              style={{ borderColor: "var(--color-rule-2)", color: "var(--color-ink-2)" }}
+            >
+              {children}
+            </td>
+          ),
+          code: ({ children }) => {
+            const txt = String(children ?? "").trim();
+            const isCitation = /^\[K\d+\]$/.test(txt);
+            return (
+              <code
+                className={
+                  isCitation
+                    ? "inline-flex items-center px-1.5 py-0.5 mx-0.5 rounded-md text-[10.5px] font-semibold font-mono align-baseline border"
+                    : "px-1.5 py-0.5 rounded text-[11.5px] font-mono"
+                }
+                style={
+                  isCitation
+                    ? {
+                        background: "color-mix(in oklch, var(--color-accent) 12%, var(--color-paper))",
+                        color: "var(--color-accent)",
+                        borderColor: "color-mix(in oklch, var(--color-accent) 30%, transparent)",
+                      }
+                    : { background: "var(--color-paper-2)", color: "var(--color-accent)" }
+                }
+              >
+                {children}
+              </code>
+            );
+          },
+          a: ({ href, children }) => (
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline hover:opacity-80 font-semibold"
+              style={{ color: "var(--color-accent)" }}
+            >
+              {children}
+            </a>
+          ),
+        }}
+      >
+        {displayText}
+      </ReactMarkdown>
+    </div>
   );
 };
 
@@ -484,7 +614,7 @@ const MessageBubble = ({
             ? "max-w-[85%]"
             : isSystem
               ? "max-w-[90%]"
-              : "max-w-[85%]",
+              : "max-w-[90%]",
         )}
       >
         <div
@@ -494,7 +624,7 @@ const MessageBubble = ({
               ? "bg-[var(--color-accent)] text-[var(--color-paper)] rounded-br-md px-3.5 py-2.5"
               : isSystem
                 ? "bg-[var(--color-paper-2)] text-[var(--color-muted)] text-center rounded-xl border border-[var(--color-rule)] px-4 py-2"
-                : "bg-[var(--color-paper)] text-[var(--color-ink)] rounded-2xl rounded-tl-none border border-[var(--color-rule)] px-4 py-3.5",
+                : "bg-[var(--color-paper)] text-[var(--color-ink)] rounded-2xl rounded-tl-none border border-[var(--color-rule)] px-5 py-4",
           )}
           style={{ fontFamily: "var(--font-body)", overflowWrap: "break-word", textTransform: "none" }}
         >
@@ -717,9 +847,16 @@ export function ChatbotWidget() {
   );
 
   const [connectionStatus, setConnectionStatus] = useState<
-    "online" | "offline"
+    "online" | "waking" | "offline"
   >("online");
   const [offlineBannerShown, setOfflineBannerShown] = useState(false);
+  const [warmupInfo, setWarmupInfo] = useState<{
+    stageLabel: string;
+    progress: number;
+    remainingSec: number | null;
+  } | null>(null);
+  const wakeStartedAtRef = useRef<number | null>(null);
+  const pendingSendRef = useRef<(() => void) | null>(null);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [dimensions, setDimensions] = useState({
@@ -771,6 +908,98 @@ export function ChatbotWidget() {
       return () => clearInterval(interval);
     }
   }, [messages]);
+
+  // Hugging Face / Backend durum kontrolü ve uyandırma takibi
+  const checkBackendHealth = useCallback(async (): Promise<"online" | "waking" | "offline"> => {
+    const envBase = import.meta.env.VITE_API_URL as string | undefined;
+    const candidates = envBase
+      ? [`${envBase.replace(/\/$/, "")}/health`]
+      : [
+          "https://hllerdgn-lawagent-backend.hf.space/health",
+          "http://localhost:7860/health",
+        ];
+
+    for (const url of candidates) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4500);
+        const res = await fetch(url, { signal: controller.signal });
+        clearTimeout(timer);
+
+        const contentType = res.headers.get("content-type") || "";
+        if (res.ok && contentType.includes("application/json")) {
+          const data = await res.json();
+          if (data.ready === false || data.status === "warming") {
+            if (!wakeStartedAtRef.current) wakeStartedAtRef.current = Date.now();
+            setConnectionStatus("waking");
+            setWarmupInfo({
+              stageLabel: data.stage_label || "LawAgent AI modelleri yükleniyor...",
+              progress: typeof data.progress === "number" ? data.progress : 35,
+              remainingSec:
+                typeof data.estimated_remaining_sec === "number"
+                  ? data.estimated_remaining_sec
+                  : 25,
+            });
+            return "waking";
+          }
+
+          wakeStartedAtRef.current = null;
+          setConnectionStatus("online");
+          setWarmupInfo(null);
+          if (pendingSendRef.current) {
+            const runPending = pendingSendRef.current;
+            pendingSendRef.current = null;
+            runPending();
+          }
+          return "online";
+        }
+
+        // HF Space uyuyor / 502-503-504 / HTML boot sayfası
+        if ([502, 503, 504].includes(res.status) || !contentType.includes("application/json")) {
+          if (!wakeStartedAtRef.current) wakeStartedAtRef.current = Date.now();
+          const elapsed = Math.floor((Date.now() - wakeStartedAtRef.current) / 1000);
+          setConnectionStatus("waking");
+          setWarmupInfo({
+            stageLabel: "Hugging Face sunucusu uyku modundan uyandırılıyor...",
+            progress: Math.min(25, 10 + Math.floor(elapsed / 2)),
+            remainingSec: Math.max(5, 45 - elapsed),
+          });
+          return "waking";
+        }
+      } catch {
+        // İlk aday timeout/network hatası verdiyse sonraki adayı dene
+      }
+    }
+
+    if (!wakeStartedAtRef.current) wakeStartedAtRef.current = Date.now();
+    const elapsed = Math.floor((Date.now() - wakeStartedAtRef.current) / 1000);
+    if (elapsed < 95) {
+      setConnectionStatus("waking");
+      setWarmupInfo({
+        stageLabel: "LawAgent AI sunucusu uyandırılıyor, bağlantı kuruluyor...",
+        progress: Math.min(25, 8 + Math.floor(elapsed / 3)),
+        remainingSec: Math.max(5, 50 - elapsed),
+      });
+      return "waking";
+    }
+
+    setConnectionStatus("offline");
+    setWarmupInfo(null);
+    return "offline";
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    checkBackendHealth();
+  }, [isOpen, checkBackendHealth]);
+
+  useEffect(() => {
+    if (!isOpen || connectionStatus !== "waking") return;
+    const interval = setInterval(() => {
+      checkBackendHealth();
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [isOpen, connectionStatus, checkBackendHealth]);
 
   const showOfflineSystemMessage = () => {
     if (offlineBannerShown) return;
@@ -946,12 +1175,16 @@ export function ChatbotWidget() {
             if (done) break;
 
             buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split("\n\n");
-            buffer = lines.pop() ?? "";
+            const eventBlocks = buffer.split(/\r?\n\r?\n/);
+            buffer = eventBlocks.pop() ?? "";
 
-            for (const line of lines) {
-              if (!line.startsWith("data: ")) continue;
-              const data = line.slice(6);
+            for (const block of eventBlocks) {
+              const dataLines = block
+                .split(/\r?\n/)
+                .filter((l) => l.startsWith("data:"))
+                .map((l) => (l.startsWith("data: ") ? l.slice(6) : l.slice(5)));
+              if (dataLines.length === 0) continue;
+              const data = dataLines.join("\n");
 
               if (data.startsWith("[DONE]:")) {
                 // Final metadata event
@@ -1163,6 +1396,26 @@ export function ChatbotWidget() {
         return false;
       }
     };
+    const statusNow = await checkBackendHealth();
+    if (statusNow === "waking") {
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === botLoadingId
+            ? {
+                ...msg,
+                text: "LawAgent AI sunucusu uyku modundan uyandırılıyor. Yukarıdaki çubuktan aşamayı ve kalan süreyi izleyebilirsiniz; hazır olur olmaz sorunuz otomatik yanıtlanacaktır.",
+                content:
+                  "LawAgent AI sunucusu uyku modundan uyandırılıyor. Yukarıdaki çubuktan aşamayı ve kalan süreyi izleyebilirsiniz; hazır olur olmaz sorunuz otomatik yanıtlanacaktır.",
+              }
+            : msg
+        )
+      );
+      pendingSendRef.current = () => {
+        void sendRequest();
+      };
+      return;
+    }
+
     await sendRequest();
   };
 
@@ -1341,6 +1594,8 @@ export function ChatbotWidget() {
                     className={`w-2 h-2 rounded-full ${
                       connectionStatus === "online"
                         ? "bg-emerald-500 animate-pulse"
+                        : connectionStatus === "waking"
+                        ? "bg-amber-500 animate-pulse"
                         : "bg-red-500"
                     }`}
                   />
@@ -1475,6 +1730,50 @@ export function ChatbotWidget() {
               amaçlıdır, kişisel verileriniz saklanmaz.
             </span>
           </div>
+
+          {/* Wake-up Status Banner (HF Space uyandırılıyorken veya model yüklenirken) */}
+          {connectionStatus === "waking" && warmupInfo && (
+            <div
+              className="px-4 py-2.5 text-[11px] space-y-1.5"
+              style={{
+                background: "color-mix(in oklch, var(--color-accent) 10%, var(--color-paper))",
+                borderBottom: "1px solid var(--color-rule)",
+                color: "var(--color-ink)",
+                fontFamily: "var(--font-body)",
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium flex items-center gap-1.5 min-w-0 truncate">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" style={{ color: "var(--color-accent)" }} />
+                  <span className="truncate">{warmupInfo.stageLabel}</span>
+                </span>
+                {warmupInfo.remainingSec !== null && (
+                  <span
+                    className="font-mono text-[10px] shrink-0 px-1.5 py-0.5 rounded border"
+                    style={{
+                      borderColor: "var(--color-rule)",
+                      color: "var(--color-accent)",
+                      background: "var(--color-paper)",
+                    }}
+                  >
+                    ~{warmupInfo.remainingSec} sn kaldı
+                  </span>
+                )}
+              </div>
+              <div
+                className="w-full h-1 rounded-full overflow-hidden"
+                style={{ background: "var(--color-rule)" }}
+              >
+                <div
+                  className="h-full transition-all duration-500"
+                  style={{
+                    width: `${Math.max(8, Math.min(100, warmupInfo.progress))}%`,
+                    background: "var(--color-accent)",
+                  }}
+                />
+              </div>
+            </div>
+          )}
 
           {/* Messages area — blueprint grid background */}
           <div
@@ -1629,22 +1928,22 @@ export function ChatbotWidget() {
               </button>
             </div>
             <div
-              className="p-4 rounded-xl"
+              className="p-4 rounded-xl max-h-[55vh] overflow-y-auto"
               style={{
                 background: "var(--color-paper-2)",
                 borderLeft: "3px solid var(--color-accent)",
               }}
             >
               <p
-                className="text-sm leading-relaxed"
+                className="text-sm leading-relaxed whitespace-pre-line"
                 style={{
                   color: "var(--color-ink)",
-                  textTransform: "lowercase",
+                  textTransform: "none",
                   overflowWrap: "break-word",
                   wordBreak: "break-word",
                 }}
               >
-                "{selectedSource.ozet}"
+                {cleanSourceSummary(selectedSource.ozet)}
               </p>
             </div>
             <div className="mt-5 flex justify-end">

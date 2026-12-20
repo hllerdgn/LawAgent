@@ -5,7 +5,7 @@
  * Admin korumalı endpoint'ler credentials: 'include' ile httpOnly cookie gönderir.
  */
 
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
+const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:7860";
 
 // ── Tip Tanımları ─────────────────────────────────────────────────────────────
 
@@ -187,6 +187,17 @@ export async function fetchPracticeAreas(): Promise<{
   total: number;
 }> {
   return adminFetch("/admin/practice-areas");
+}
+
+export interface PublicStats {
+  practice_areas_count: number;
+  indexed_articles: number;
+  p50_latency_ms: number;
+}
+
+/** Herkese açık: canlı istatistikler */
+export async function fetchPublicStats(): Promise<PublicStats> {
+  return publicFetch("/public/stats");
 }
 
 /** Herkese açık: tüm alanlar */

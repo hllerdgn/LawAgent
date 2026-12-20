@@ -76,9 +76,15 @@ def _normalize_whitespace(text: str) -> str:
 def _normalize_madde_no(no: str) -> str:
     """
     Madde numarasını standart formata getirir.
-    Örn: "MADDE 4-" → "4", "Md. 12:" → "12", "  MADDE 7  " → "7"
+    Örn: "MADDE 4-" → "4", "Geçici Madde 2-" → "Gecici-2", "Ek Madde 1:" → "Ek-1"
     """
     no = no.strip()
+    gecici_m = re.match(r"(?i)^(?:ge[cç]ici)\s*(?:madde|md\.?)?\s*[-–—]?\s*(\d+)\s*[:\-–—]*$", no)
+    if gecici_m:
+        return f"Gecici-{gecici_m.group(1)}"
+    ek_m = re.match(r"(?i)^ek\s*(?:madde|md\.?)?\s*[-–—]?\s*(\d+)\s*[:\-–—]*$", no)
+    if ek_m:
+        return f"Ek-{ek_m.group(1)}"
     no = re.sub(r"(?i)^(madde|md\.?)\s*", "", no)
     no = re.sub(r"[:\-–—]+$", "", no)
     return no.strip()
@@ -161,6 +167,19 @@ def _clean_article(article: dict) -> dict:
 
     # Dipnot ve değişiklik notlarını ayıkla
     metin = _clean_footnotes(metin)
+
+    # Kanun sonu değişiklik/yürürlük tablosu son maddeye sızdıysa kes
+    metin = re.sub(
+        r"\n?\s*(?:\d{4}\s+SAYILI\s+KANUNA\s+(?:EK\s+VE\s+DEĞİŞİKLİK\s+GETİREN\s+MEVZUAT|İŞLENEMEYEN\s+HÜKÜM)|YÜRÜRLÜĞE\s+GİRİŞ\s+TARİHLERİNİ\s+GÖSTERİR\s+TABLO)[\s\S]*$",
+        "",
+        metin,
+        flags=re.IGNORECASE,
+    ).strip()
+
+    # İçerik geçici madde ise ama numara Gecici- ön eki almadıysa düzelt
+    if madde_no.isdigit() and re.match(r"^(?:geçici\s+madde|[(](?:değişik|ek)\s*:\s*\d+/\d+/\d{4}-\d+/\d+\s+md\.\))", metin.strip(), re.IGNORECASE):
+        if "geçici madde" in metin[:180].lower() or "yıl süreyle uygulanmaz" in metin.lower():
+            madde_no = f"Gecici-{madde_no}"
 
     # Başlık kontrolü: Eğer başlık yarım cümle başlangıcı ise (noktalama yok ve metin küçük harfle devam ediyor)
     # başlık metnin ilk satırına katılır

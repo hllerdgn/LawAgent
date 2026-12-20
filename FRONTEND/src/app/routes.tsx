@@ -1,4 +1,4 @@
-import { createBrowserRouter } from 'react-router';
+import { createBrowserRouter, Navigate } from 'react-router';
 import { Layout } from './components/layout/Layout';
 import { AdminLayout } from './components/layout/AdminLayout';
 import { HomePage } from './pages/HomePage';
@@ -19,6 +19,8 @@ import { DocumentsDashboard } from '../admin/pages/DocumentsDashboard';
 import { AdminDocuments } from './pages/admin/AdminDocuments';
 import { AdminRagConfig } from './pages/admin/AdminRagConfig';
 import { AdminEvaluation } from './pages/admin/AdminEvaluation';
+import { AdminAiRagHub, AdminKnowledgeHub, AdminContentHub } from './pages/admin/AdminHubs';
+import { AdminRagTrace } from './pages/admin/AdminRagTrace';
 import { ScrapeDashboard } from '../admin/pages/ScrapeDashboard';
 import { JobDetail } from '../admin/pages/JobDetail';
 import { NotFound } from './pages/NotFound';
@@ -47,16 +49,22 @@ export const router = createBrowserRouter([
         Component: AdminLayout,
         children: [
           { index: true, Component: AdminDashboard },
-          { path: 'embedding', Component: AdminDocuments },
-          { path: 'documents', Component: DocumentsDashboard },
-          { path: 'practice-areas', Component: AdminPracticeAreas },
-          { path: 'blog', Component: AdminBlog },
-          { path: 'messages', Component: AdminMessages },
+          { path: 'ai-rag', Component: AdminAiRagHub },
+          { path: 'knowledge', Component: AdminKnowledgeHub },
+          { path: 'content', Component: AdminContentHub },
           { path: 'settings', Component: AdminSettings },
-          { path: 'scrape', Component: ScrapeDashboard },
           { path: 'scrape/:jobId', Component: JobDetail },
-          { path: 'rag-config', Component: AdminRagConfig },
-          { path: 'evaluation', Component: AdminEvaluation },
+          // Geriye dönük uyumluluk yönlendirmeleri
+          { path: 'rag-config', element: <Navigate to="/admin/dashboard/ai-rag?tab=rag" replace /> },
+          { path: 'embedding', element: <Navigate to="/admin/dashboard/ai-rag?tab=embedding" replace /> },
+          { path: 'rag-traces', element: <Navigate to="/admin/dashboard/ai-rag?tab=traces" replace /> },
+          { path: 'evaluation', element: <Navigate to="/admin/dashboard/ai-rag?tab=evaluation" replace /> },
+          { path: 'documents', element: <Navigate to="/admin/dashboard/knowledge?tab=documents" replace /> },
+          { path: 'scrape', element: <Navigate to="/admin/dashboard/knowledge?tab=scrape" replace /> },
+          { path: 'practice-areas', element: <Navigate to="/admin/dashboard/content?tab=practice-areas" replace /> },
+          { path: 'blog', element: <Navigate to="/admin/dashboard/content?tab=blog" replace /> },
+          { path: 'messages', element: <Navigate to="/admin/dashboard/content?tab=messages" replace /> },
+          { path: 'rag-traces', Component: AdminRagTrace },
         ],
       },
     ],
