@@ -170,7 +170,6 @@ ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 # 1. Backend dizinine geçin
 cd BACKEND
 
-# 1. Sanal ortamı hazırlayın
 # 2. Python sanal ortamını oluşturun ve aktif edin
 python -m venv .venv
 # Windows: .venv\Scripts\activate
@@ -180,20 +179,17 @@ python -m venv .venv
 # Linux / macOS:
 source .venv/bin/activate
 
-# 2. Bağımlılıkları yükleyin
 # 3. Bağımlılıkları yükleyin
 pip install --upgrade pip
 pip install -r requirements.txt
 
-# 3. Ortam değişkenlerini ayarlayın
+# 4. Ortam değişkenlerini ayarlayın
 cp .env.example .env
 # .env dosyasına GROQ_API_KEY ve varsa QDRANT_URL bilgilerinizi ekleyin.
-# 4. Sunucuyu Başlatın
+
+# 5. Sunucuyu Başlatın
 # Seçenek A: FastAPI API Sunucusu (Önerilen)
 python main.py --api --reload
-
-# 4. Sunucuyu başlatın
-python main.py --api
 # veya interaktif CLI modunda test etmek için:
 # Seçenek B: Terminal İnteraktif Soru-Cevap (Hızlı Test)
 python main.py --interactive
