@@ -117,23 +117,7 @@ flowchart TD
     VerifiedResponse --> User
 ```
 
----
 
-## 📸 Arayüz ve Görseller
-
-|                 Ana Sayfa & Hero Karşılama                 |                      Hukuk Alanları ve Modüller                      |
-| :--------------------------------------------------------: | :------------------------------------------------------------------: |
-| ![Ana Sayfa Hero](assets/screenshots/01_anasayfa_hero.png) | ![Hukuk Alanları](assets/screenshots/03_anasayfa_hukuk_alanlari.png) |
-
-|                Sohbet ve Hukuki Asistan Görünümü                 |              Metrikler ve Başarı Göstergeleri              |
-| :--------------------------------------------------------------: | :--------------------------------------------------------: |
-| ![Chatbot Ekranı](assets/images/lawagent_chatbot_screenshot.png) | ![Metrikler](assets/screenshots/02_anasayfa_metrikler.png) |
-
-|                         Uygulama Alanları                         |                   Akademik Poster Özeti                   |
-| :---------------------------------------------------------------: | :-------------------------------------------------------: |
-| ![Uygulama Alanları](assets/screenshots/08_uygulama_alanlari.png) | ![Poster Özeti](assets/images/poster_preview_with_qr.png) |
-
----
 
 ## 🚀 Hızlı Başlangıç
 
@@ -150,7 +134,7 @@ flowchart TD
 
 ---
 
-### 2. Backend Kurulumu ve Başlatılması
+
 
 ### 2. Ortam Değişkenlerinin Hazırlanması
 
@@ -218,9 +202,6 @@ python main.py --interactive
 Backend varsayılan olarak `http://localhost:7860` üzerinde çalışır. Swagger API dokümantasyonuna `http://localhost:7860/docs` adresinden ulaşabilirsiniz.
 
 ---
-
-### 3. Frontend Kurulumu ve Başlatılması
-
 ### 4. Frontend Kurulumu ve Çalıştırma
 
 Yeni bir terminal penceresinde:
@@ -402,10 +383,9 @@ Bitirme-projesi/
 - [Kapsamlı Retrieval ve RAG Mimarisi](docs/retrieval_mimarisi_kapsamli.md): Hybrid retrieval, density-aware alpha, Cross-Encoder reranking ve deterministik atıf motoru detayları.
 - [Uptime & Keep-Alive Monitoring](docs/uptime-monitoring.md): Hugging Face Spaces sunucusunun 7/24 uyanık ve kesintisiz tutulması için GitHub Actions izleme rehberi.
 
-* **Geliştirici:** Halil Erdoğan (Öğrenci No: 427623)
-* **Tür:** Bilgisayar Mühendisliği Lisans Bitirme Tezi
+* **Geliştirici:** Halil Erdoğan 
+* **Tür:** Yazılım Mühendisliği Lisans Bitirme Tezi
 * **Destekleyen / İlgili Kurum:** TÜBİTAK Üniversite Öğrencileri Araştırma Projeleri Programı
-* **Tez & Sunum Materyalleri:** [assets/presentation/](assets/presentation/) ve [assets/docs/](assets/docs/) dizinlerinde yer almaktadır.
 
 ---
 
@@ -413,4 +393,4 @@ Bitirme-projesi/
 
 Bu proje Bitirme Projesi kapsamında geliştirilmiştir.
 
-Bu proje akademik araştırma ve eğitim amaçlı geliştirilmiştir. Tüm hakları saklıdır. Ticari kullanımlar için lütfen proje sahibiyle iletişime geçiniz.
+Bu proje açık kaynak olarak geliştirilmiştir. Kaynak kodunu özgürce inceleyebilir, değiştirebilir, geliştirebilir ve kendi projelerinizde kullanabilirsiniz. Projeyi daha ileriye taşımak için yapacağınız her türlü katkı ve iyileştirme değerlidir.
